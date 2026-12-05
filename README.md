@@ -1,0 +1,159 @@
+# DarijaSign AI
+
+Application de vision par ordinateur pour étudier la reconnaissance de signes marocains, statiques et dynamiques, à partir d’une caméra ou d’une vidéo. Une glose est une étiquette de signe. Les sorties associent cette glose à une classe, à ses libellés documentés en arabe et en darija, à un intervalle vidéo et à un score de confiance.
+
+Le laboratoire, la préparation des données, l’entraînement et l’interface sont disponibles. Le site indique **Aucun modèle entraîné** tant qu’aucun modèle réel n’a été produit. Les résultats techniques sur formes synthétiques sont exclus des pages de reconnaissance et d’évaluation.
+
+## Installation sur CPU
+
+Linux ou macOS, depuis la racine du dépôt avec Python 3.11.
+
+```sh
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pytest -q
+python -m flask --app app run --port 3000
+```
+
+Windows 11, dans PowerShell avec Python 3.11 64 bits. L’appel direct évite de modifier la stratégie d’exécution de PowerShell.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m flask --app app run --port 3000
+```
+
+Ouvrir `http://localhost:3000` depuis la machine qui lance Flask. Dans le cloud, utiliser une connexion autorisée au service si un port est configuré. La caméra du navigateur a besoin d’une connexion sécurisée ou de localhost et d’une permission du navigateur.
+
+## GPU NVIDIA RTX 4060 sur Windows 11
+
+1. Installer ou mettre à jour le pilote NVIDIA Windows compatible CUDA sous WSL. Dans PowerShell, activer WSL2 et installer Ubuntu avec `wsl --install -d Ubuntu`. Redémarrer si Windows le demande.
+2. Dans Ubuntu, vérifier `nvidia-smi`. Installer Python 3.11 et créer le venv avec les commandes Linux ci-dessus. Garder le dépôt et le corpus sur le système de fichiers Linux de WSL.
+3. Dans ce venv, installer les bibliothèques GPU et vérifier le périphérique visible par TensorFlow.
+
+```sh
+python -m pip install 'tensorflow[and-cuda]==2.18.1'
+python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"
+```
+
+Commencer avec un lot de 8. Si la mémoire est insuffisante, réduire à 4 ou 2 avec `--batch-size`. Le projet active l’allocation progressive de mémoire lorsque le GPU est accessible. La 4060 et WSL2 n’ont pas été testés dans ce cloud. [Guide TensorFlow](https://www.tensorflow.org/install/pip) · [Guide NVIDIA pour WSL](https://docs.nvidia.com/cuda/wsl-user-guide/)
+
+## Google Colab
+
+Importer le dépôt dans `/content/DarijaSign-` et ouvrir [05_model_training.ipynb](notebooks/05_model_training.ipynb). Le notebook installe un interpréteur Python 3.11 séparé, affiche le périphérique TensorFlow et lance les commandes du projet sur un corpus et un manifeste fournis. Pour le GPU, sélectionner **Modifier le type d’exécution → GPU**. Sauvegarder les répertoires de résultats vers un stockage autorisé avant la fin de la session. [06_evaluation.ipynb](notebooks/06_evaluation.ipynb) lit les rapports. Les six notebooks peuvent également être utilisés depuis un noyau Jupyter local Python 3.11, installé séparément.
+
+## Données et entraînement
+
+Consulter la [fiche des jeux de données](DATASET_CARD.md) pour vérifier la licence et normaliser les annotations avant import. Le pipeline valide les vidéos et conserve les libellés présents dans les sources. Il exclut les copies exactes et tente un partage par personne. Les répartitions restent approximatives lorsqu’il y a peu de signataires.
+
+```sh
+python -m scripts.prepare_dataset data/raw/annotations.csv --max-classes 50
+python -m scripts.analyze_dataset data/manifests/signs.csv
+
+python -m scripts.train data/manifests/signs.csv cnn_bilstm rgb-v1
+python -m scripts.train data/manifests/signs.csv motion_gru mouvement-v1
+python -m scripts.train data/manifests/signs.csv svm svm-v1
+
+python -m scripts.evaluate data/manifests/signs.csv artifacts/models/rgb-v1
+python -m scripts.evaluate data/manifests/signs.csv artifacts/models/mouvement-v1
+python -m scripts.evaluate data/manifests/signs.csv artifacts/models/svm-v1
+```
+
+Les paramètres sont dans `config.yaml`. Le défaut utilise 32 images de 112 × 112, un lot de 8, un taux de 0,001, 100 époques au maximum et une patience de 10. Les augmentations géométriques et photométriques sont cohérentes dans un clip. Aucun retournement horizontal par défaut. La validation et le test restent intacts. Le CLI accepte `--config`, `--epochs` et `--batch-size`.
+
+Exécuter les trois modèles classiques, les deux modèles neuronaux principaux et les ablations sur un manifeste fixe.
+
+```sh
+python -m scripts.benchmark data/manifests/signs.csv etude01
+```
+
+| Comparaison | Variantes exécutées |
+| --- | --- |
+| Image brute ou filtrée | RGB brut + BiLSTM contre gris filtré + BiLSTM |
+| Apport de la segmentation | RGB segmenté + BiLSTM contre RGB brut + BiLSTM |
+| Apport du flux | GRU avec Lucas–Kanade et Farnebäck contre GRU avec mouvement et trajectoires sans flux |
+| Apport de la récurrence | CNN–BiLSTM contre le même CNN, avec une moyenne des images à la place des LSTM |
+
+Les courbes, matrices et tableaux par modèle sont dans `artifacts/metrics/`. La comparaison globale est dans `artifacts/plots/`. Utiliser un préfixe inédit pour une nouvelle expérience. Le volet par condition s’appuie sur les conditions documentées dans le manifeste. Un écart entre variantes a besoin d’un jeu de test représentatif pour être interprété.
+
+## Chaîne de traitement
+
+```mermaid
+flowchart LR
+  A[Caméra ou vidéo] --> B[Décodage et horodatage]
+  B --> C[Prétraitement]
+  C --> D[Segmentation et contours]
+  D --> E[Caractéristiques spatiales et suivi]
+  C --> F[Séquence RGB]
+  E --> G[Modèle classique ou GRU]
+  F --> H[CNN et BiLSTM]
+  G --> I[Confiance, rejet, gloses]
+  H --> I
+  I --> J[Évaluation ou interface]
+```
+
+```mermaid
+flowchart TD
+  A[32 images RGB] --> B[3 blocs Conv2D, BatchNorm, ReLU et pooling]
+  B --> C[Moyenne spatiale par image]
+  C --> D[BiLSTM 128]
+  D --> E[LSTM 64]
+  E --> F[Dense 128, dropout, softmax]
+  G[32 vecteurs de mouvement] --> H[Masquage et BiGRU 64]
+  H --> I[GRU 32]
+  I --> J[Dense 64, dropout, softmax]
+```
+
+La [correspondance académique](COURSE_MAPPING.md) explique convolution, histogramme, gaussien, Otsu, gradients, flux, CNN et mémoire LSTM. La [fiche des modèles](MODEL_CARD.md) décrit les entrées et les limites. Pour l’extension MediaPipe, créer un environnement séparé avec `mediapipe==0.10.21` et utiliser `vision.landmarks.LandmarkComparison` comme gestionnaire de contexte. Cette comparaison utilise le schéma de points de repère de MediaPipe.
+
+## Interface et acquisition
+
+- **Tableau de bord** · Modèle actif, corpus indexé, signes et scores réellement présents.
+- **Reconnaissance** · Sélection de caméra, résolution et cadence, aperçu, pause, arrêt, capture manuelle et mode automatique. Le mode vidéo accepte un signe isolé ou une suite expérimentale. Le flux est activable. L’historique conserve les gloses acceptées durant la session.
+- **Laboratoire CV** · Original, gris, histogramme, image filtrée, masque, bords, contours, flux et trajectoires synchronisés. Sélectionner une méthode ou changer les paramètres géométriques. Une vidéo de laboratoire doit être décodable par le navigateur.
+- **Jeux de données** · Distribution, aperçu des premières vidéos du manifeste et conservation explicite de nouveaux échantillons après consentement.
+- **Évaluation** · Courbes, matrices de confusion et rapports par modèle lorsqu’ils ont été produits.
+
+Une vidéo en direct reste en mémoire durant la session de traitement. Utiliser le formulaire de consentement du gestionnaire pour conserver l’original. En CLI, l’acquisition locale OpenCV permet de choisir le numéro de caméra et la durée.
+
+```sh
+python -m scripts.record_samples data/raw/recordings/exemple.mp4 --camera 0 --seconds 4 --consent
+```
+
+La détection automatique suit les phases `IDLE → DETECTING → RECORDING → CLASSIFYING → RESULT → IDLE`. Le mouvement et la stabilité guident la capture. Le mode manuel donne un intervalle plus précis. À la fin d’un geste, les clips sont rééchantillonnés en ordre chronologique, puis les scores de fenêtres voisines sont combinés. Le seuil, la temporisation et la suppression de répétition réduisent les sorties incertaines. Pour les démonstrations, garder la caméra stable et le haut du corps dans le cadre.
+
+## API HTTP
+
+Le navigateur envoie un JPEG à la fois et attend son résultat avant d’envoyer l’image suivante. Les actions de streaming sont associées au cookie de session. Les téléversements vidéo sont temporaires, sauf si la conservation est explicitement demandée. Les erreurs de validation d’API renvoient `error` et `code` en JSON.
+
+| Route | Requête ou sortie |
+| --- | --- |
+| GET `/api/health` | Disponibilité et état du modèle |
+| GET `/api/models` | Modèles locaux, version active et scores de validation |
+| GET `/api/classes` | Catalogue des signes et libellés |
+| GET `/api/metrics` | Mesures de test produites par l’évaluation |
+| POST `/api/predict` | Multipart `frame` JPEG/PNG. Actions `reset`, `manual`, `finish`, `auto`. Renvoie phase, FPS, image et résultat éventuel. |
+| POST `/api/predict-video` | Multipart `video` et `mode` optionnel, `isolated` ou `continuous`. |
+| POST `/api/preprocess` | Multipart `frame`, ainsi que `filter`, `kernel`, `segmentation`, `threshold`, `morphology`, `edges`, `angle`, `dx`, `dy`, `interpolation` ou `timestamp`. |
+| POST `/api/record-sample` | Multipart `video`, `sign_id`, `gloss`, `consent=true` et champs de contexte facultatifs. |
+| GET/DELETE `/api/history` | Lire ou vider l’historique reconnu de la session. |
+| GET `/api/dataset` | Classes, effectifs et échantillons. |
+| GET `/api/dataset/<video_id>` | Vidéo indexée. Ajouter `/preview` pour un aperçu JPEG en flux si le navigateur ne décode pas le conteneur. |
+
+Limites par défaut de 64 Mio et 120 secondes pour les vidéos, 1 Mo et 4 mégapixels pour les images. Les images du flux sont envoyées en JPEG par requête multipart. Ce serveur de développement est prévu pour une session locale ou une instance de travail privée. Les sessions de reconnaissance sont en mémoire par processus. Pour une application multi-utilisateurs, ajouter authentification et stockage/session partagés avant exposition.
+
+## Phase 2 et dépannage
+
+L’interface prévue pour une future phase est `sequence` ou l’historique de session, dans l’ordre de capture. Chaque élément reconnu contient `sign_id`, `gloss`, `arabic_label`, `darija_label`, `confidence`, `start_timestamp`, `end_timestamp`, `model_version` et `top_predictions`. Un module distinct pourra consommer cette liste. La Phase 1 préserve les gloses, leur ordre et les limites des gestes.
+
+- **Aucun modèle entraîné.** Préparer les données vérifiées, terminer l’entraînement, puis vérifier la présence d’un dossier avec `metadata.json` et le modèle sous `artifacts/models`.
+- **Pas de caméra.** Vérifier les permissions et l’accès à la caméra en HTTPS ou sur localhost. En WSL, privilégier le navigateur Windows pour la caméra. Dans le cloud, essayer une vidéo locale si aucun périphérique vidéo n’est disponible.
+- **Vidéo illisible.** Conserver l’original et essayer une copie MP4 H.264 ou WebM VP8. La prise en charge des conteneurs dépend du codec.
+- **Partition impossible.** Examiner le CSV de rejets, réduire le nombre de classes ou réunir davantage d’exemples et de signataires.
+- **Mendeley bloqué.** Vérifier l’autorisation réseau de `data.mendeley.com` ou importer les fichiers obtenus via la page officielle. Vérifier séparément le domaine de téléchargement annoncé par le dépôt.
+- **GPU absent.** Afficher les périphériques TensorFlow. CPU, WSL2 et Colab suivent les instructions précédentes. En cas de manque de mémoire, réduire le lot.
+- **Laboratoire ambigu.** Changer de filtre ou de segmentation, améliorer le contraste et comparer l’original aux contours. La couleur, les ombres et la scène peuvent générer de faux candidats.
+
+Le dépôt contient les modules `vision/` et `models/`, les commandes `scripts/`, les notebooks, les tests et les répertoires `data/` et `artifacts/`. Les points d’entrée principaux restent `app.py` et `python -m scripts.…`.

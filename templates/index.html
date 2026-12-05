@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f8fa">
+<title>DarijaSign AI</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+<script type="module" src="{{ url_for('static', filename='js/site.js') }}"></script>
+</head>
+<body data-page="{{ page }}" data-width="{{ config.camera_width }}" data-height="{{ config.camera_height }}" data-fps="{{ config.camera_fps }}">
+<div class="layout">
+<aside class="sidebar">
+  <a class="brand" href="/"><span class="brand-icon" aria-hidden="true">◈</span><span>DarijaSign <b>AI</b><small data-i="subtitle">Vision par ordinateur</small></span></a>
+  <nav aria-label="Navigation">
+    {% for route, key, icon, label in [('/', 'dashboard', '◫', 'Tableau de bord'), ('/live', 'live', '◎', 'Reconnaissance'), ('/lab', 'lab', '▦', 'Laboratoire CV'), ('/dataset', 'dataset', '▤', 'Jeux de données'), ('/evaluation', 'evaluation', '◩', 'Évaluation')] %}
+    <a href="{{ route }}" {% if page == key %}aria-current="page"{% endif %}><span class="nav-icon" aria-hidden="true">{{ icon }}</span><span data-i="{{ key }}">{{ label }}</span></a>
+    {% endfor %}
+  </nav>
+  <div class="sidebar-footer"><span class="dot"></span><span id="system-status" data-i="connecting">Connexion…</span></div>
+</aside>
+<main>
+  <header class="top"><span data-i="workspace">Espace de travail</span><label><span class="sr" data-i="language">Langue</span><select id="locale"><option value="fr">Français</option><option value="ar">العربية</option><option value="ary">الدارجة</option></select></label></header>
+  <div class="content">
+  <p id="error" role="alert" hidden></p>
+  {% if page == 'dashboard' %}
+  <section class="hero">
+    <div class="hero-info"><div class="eyebrow" data-i="subtitle">Vision par ordinateur</div><h1>DarijaSign AI</h1>
+    <p data-i="hero">Reconnaissance des signes marocains à partir de mouvements filmés.</p>
+    <a class="button primary" href="/live" data-i="openLive">Ouvrir la reconnaissance</a></div>
+    <canvas id="gesture-art" width="380" height="220" aria-hidden="true"></canvas>
+  </section>
+  <div class="summary">
+    <section class="card stat"><span class="stat-icon" aria-hidden="true">◎</span><h2 data-i="activeModel">Modèle actif</h2><strong id="active-model">—</strong></section>
+    <section class="card stat"><span class="stat-icon" aria-hidden="true">▤</span><h2 data-i="videos">Vidéos indexées</h2><strong id="video-count">—</strong></section>
+    <section class="card stat"><span class="stat-icon" aria-hidden="true">◈</span><h2 data-i="signs">Signes disponibles</h2><strong id="sign-count">—</strong></section>
+  </div>
+  <div class="columns">
+    <section class="card"><h2 data-i="signs">Signes disponibles</h2><div id="class-list"></div></section>
+    <section class="card"><h2 data-i="evaluation">Évaluation</h2><div id="dashboard-metrics"></div></section>
+  </div>
+  {% elif page in ['live', 'lab'] %}
+  <h1 data-i="{{ page }}">{{ 'Reconnaissance' if page == 'live' else 'Laboratoire CV' }}</h1>
+  <p class="lede" data-i="{{ 'liveIntro' if page == 'live' else 'labIntro' }}">{{ 'Capturez un signe isolé ou analysez une vidéo.' if page == 'live' else 'Comparez les étapes de traitement sur une même image.' }}</p>
+  <section class="card controls" aria-label="Source">
+    <label><span data-i="camera">Caméra</span><select id="camera"><option value="" data-i="defaultCamera">Caméra par défaut</option></select></label>
+    <label class="compact"><span>FPS</span><input id="target-fps" type="number" min="2" max="30" value="{{ config.camera_fps }}"></label>
+    <label><span data-i="resolution">Résolution</span><select id="resolution"><option value="640x480">640 × 480</option><option value="1280x720">1280 × 720</option><option value="320x240">320 × 240</option></select></label>
+    <button id="start" type="button" class="primary" data-i="start">Démarrer</button>
+    <button id="pause" type="button" data-i="pause">Pause</button>
+    <button id="stop" type="button" data-i="stop">Arrêter</button>
+    <label class="file-label"><span data-i="loadVideo">Charger une vidéo</span><input id="video-file" type="file" accept=".mp4,.avi,.mov,.webm,video/*"></label>
+  </section>
+  <video id="source" muted playsinline hidden></video>
+  {% if page == 'live' %}
+  <section class="live-grid">
+    <div class="card preview-card"><div class="preview-head"><h2 data-i="preview">Aperçu</h2><span class="state" id="phase">IDLE</span></div>
+      <div class="screen"><img id="live-frame" alt="Aperçu avec suivi" hidden><p id="screen-empty" data-i="waitingCamera">La caméra est en pause.</p></div>
+      <div class="actions"><button id="manual" data-i="record">Capturer un signe</button><button id="finish" data-i="classify">Classer le signe</button><button id="automatic" data-i="automatic">Automatique</button><label class="check"><input id="flow-toggle" type="checkbox" checked><span data-i="flow">Flux optique</span></label></div>
+      <div class="actions"><label><span data-i="videoMode">Mode vidéo</span><select id="video-mode"><option value="isolated" data-i="isolated">Signe isolé</option><option value="continuous" data-i="continuous">Séquence continue</option></select></label><button id="analyze-video" data-i="analyze">Analyser la vidéo</button></div>
+    </div>
+    <div class="card prediction"><h2 data-i="currentSign">Signe reconnu</h2><p class="current" id="recognized" dir="auto">—</p>
+      <div class="kv"><span data-i="confidence">Confiance</span><strong id="confidence">—</strong></div>
+      <div class="kv"><span>FPS</span><strong id="fps">—</strong></div>
+      <div class="kv"><span data-i="latency">Latence</span><strong id="latency">—</strong></div>
+      <h3 data-i="top">Prédictions principales</h3><ol id="predictions"></ol>
+    </div>
+  </section>
+  <section class="card history"><div class="preview-head"><h2 data-i="history">Historique</h2><div class="actions"><button id="copy" data-i="copy">Copier le texte</button><button id="clear" data-i="clear">Effacer</button></div></div><ol id="history-list"></ol></section>
+  {% else %}
+  <section class="card controls" aria-label="Traitements">
+    <label><span data-i="filter">Filtre</span><select id="filter"><option value="gaussian">Gaussien</option><option value="mean">Moyenne</option><option value="median">Médian</option><option value="stretch">Étirement</option><option value="equalize">Égalisation</option><option value="none">Aucun</option></select></label>
+    <label><span data-i="kernel">Noyau</span><input id="kernel" type="number" min="1" max="31" step="2" value="{{ config.kernel }}"></label>
+    <label><span data-i="segmentation">Segmentation</span><select id="segmentation"><option value="otsu">Otsu</option><option value="simple">Seuil fixe</option><option value="hsv">HSV</option><option value="region">Croissance de région</option><option value="contour">Contours</option></select></label>
+    <label><span data-i="threshold">Seuil</span><input id="threshold" type="number" min="0" max="255" value="{{ config.threshold }}"></label>
+    <label><span data-i="morphology">Morphologie</span><select id="morphology"><option value="opening">Ouverture</option><option value="closing">Fermeture</option><option value="erosion">Érosion</option><option value="dilation">Dilatation</option><option value="none">Aucune</option></select></label>
+    <label><span data-i="edges">Bords</span><select id="edges"><option value="canny">Canny</option><option value="sobel">Sobel</option><option value="laplacian">Laplacien</option></select></label>
+    <label><span data-i="angle">Rotation (°)</span><input id="angle" type="number" min="-45" max="45" value="0"></label>
+    <label><span>Δ X (px)</span><input id="dx" type="number" min="-100" max="100" value="0"></label>
+    <label><span>Δ Y (px)</span><input id="dy" type="number" min="-100" max="100" value="0"></label>
+    <label><span data-i="interpolation">Interpolation</span><select id="interpolation"><option value="bilinear">Bilinéaire</option><option value="nearest">Plus proche voisin</option></select></label>
+  </section>
+  <div class="lab-grid">
+    {% for key, label in [('original', 'Original'), ('gray', 'Niveaux de gris'), ('histogram', 'Histogramme'), ('filtered', 'Image filtrée'), ('mask', 'Masque'), ('edges', 'Bords'), ('contours', 'Contours et trajectoires'), ('flow', 'Flux optique'), ('motion', 'Masque de mouvement')] %}
+    <section class="card lab-view"><h2 data-i="{{ key }}">{{ label }}</h2><div class="screen">{% if key == 'histogram' %}<canvas id="histogram" width="256" height="126"></canvas>{% else %}<img id="view-{{ key }}" alt="{{ label }}" hidden>{% endif %}</div></section>
+    {% endfor %}
+  </div>
+  <section class="card"><h2 data-i="features">Caractéristiques extraites</h2><pre id="features">—</pre></section>
+  {% endif %}
+  {% elif page == 'dataset' %}
+  <h1 data-i="dataset">Jeux de données</h1><p class="lede" data-i="datasetIntro">Consultez le manifeste et enregistrez des exemples annotés avec consentement.</p>
+  <div class="columns">
+    <section class="card"><h2 data-i="distribution">Distribution des classes</h2><div id="distribution"></div></section>
+    <section class="card"><h2 data-i="preview">Aperçu</h2><video id="dataset-preview" playsinline controls hidden></video><img id="dataset-fallback" alt="Aperçu vidéo" hidden><div id="sample-list"></div></section>
+  </div>
+  <section class="card"><h2 data-i="newSample">Nouvel échantillon</h2>
+    <form id="sample-form" class="sample-form">
+      <label><span data-i="signId">Code du signe</span><input name="sign_id" required maxlength="120"></label>
+      <label><span data-i="gloss">Glose</span><input name="gloss" required maxlength="120"></label>
+      <label><span data-i="arabic">Libellé arabe</span><input name="arabic_label" dir="auto" maxlength="120"></label>
+      <label><span data-i="darija">Libellé darija</span><input name="darija_label" dir="auto" maxlength="120"></label>
+      <label><span data-i="signer">Identifiant du signataire</span><input name="signer_id" maxlength="120"></label>
+      <label><span data-i="condition">Condition observée</span><input name="condition" maxlength="120"></label>
+      <label><span data-i="loadVideo">Charger une vidéo</span><input name="video" type="file" accept=".mp4,.avi,.mov,.webm,video/*"></label>
+      <label class="check"><input name="consent" type="checkbox" value="true" required><span data-i="consent">Je consens à la conservation de cette vidéo.</span></label>
+      <div class="actions"><button id="sample-start" type="button" data-i="record">Capturer un signe</button><button id="sample-stop" type="button" data-i="stop">Arrêter</button><button class="primary" type="submit" data-i="save">Enregistrer</button></div>
+    </form>
+    <video id="sample-preview" muted playsinline hidden></video><p id="sample-status" role="status"></p>
+  </section>
+  {% elif page == 'evaluation' %}
+  <h1 data-i="evaluation">Évaluation</h1><p class="lede" data-i="evaluationIntro">Comparez les mesures produites sur le jeu de test.</p>
+  <div id="metric-results"></div>
+  {% endif %}
+  </div>
+</main>
+</div>
+</body>
+</html>
