@@ -1,0 +1,35 @@
+name: darijasign
+services:
+  db:
+    image: postgres:16-alpine
+    network_mode: none
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_DB: studio
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses=", "-c", "unix_socket_directories=/var/run/postgresql"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../data/processed/pgsocket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
+      interval: 2s
+      retries: 20
+      timeout: 3s
+  studio:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GEMINI_API_KEY
+    volumes:
+      - ../data:/app/data
+      - ../artifacts:/app/artifacts
+volumes:
+  pgdata:
