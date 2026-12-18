@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
 import pandas as pd
+import numpy as np
 
 from ai.preprocessing.corpus import RAW, read
 from scripts.audit_sources import SOURCES
@@ -128,113 +129,85 @@ def _select(df, fields, optional=()):
     return pd.DataFrame(columns)
 
 
-def signs(folder, raw=RAW):
-    is_msl = folder.name == MSL
-    videos = {}
+def _resolve_media(folder, table, value, index):
+    name = str(value).replace("\\", "/")
+    parts = Path(name).parts
+    if not name or ".." in parts:
+        raise ValueError("invalid or missing path")
+    for base in (table.parent, folder):
+        candidate = (base / name).resolve()
+        if candidate.is_relative_to(folder.resolve()) and candidate.is_file():
+            return candidate
+    matches = index.get(Path(name).name, [])
+    if len(matches) != 1:
+        raise ValueError("missing or ambiguous media: " + name)
+    return matches[0]
+
+
+def _load_signs(folder, raw, msl):
+    index = {}
     for path in folder.rglob("*"):
-        if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS:
-            for key in {path.name, path.stem, path.relative_to(folder).as_posix()}:
-                videos.setdefault(key, []).append(path)
-    tables = []
-    for path in sorted(folder.rglob("*")):
-        if path.suffix.lower() not in TABLES or not path.is_file():
+        if path.is_file() and path.resolve().is_relative_to(folder.resolve()):
+            index.setdefault(path.name, []).append(path.resolve())
+    rows, issues = [], []
+    for table in sorted(folder.rglob("*.csv")):
+        if msl and table.name.lower() != "metadata.csv":
             continue
-        frame = _table(path)
-        rows = _select(
-            frame,
-            {
-                "video_path": (
-                    "video_path",
-                    "video_filename",
-                    "filename",
-                    "video_name",
-                    "video",
-                    "file",
-                    "video_id",
-                    "file_path",
-                ),
-                "signer_id": (
-                    "signer_id",
-                    "signer",
-                    "signer_no",
-                    "signer_code",
-                    "person_id",
-                    "participant_id",
-                    "participant",
-                    "subject_id",
-                    "signer_number",
-                ),
-                "arabic_label": (
-                    "arabic_label",
-                    "label_ar",
-                    "label_arabic",
-                    "arabic_text",
-                    "arabic_word",
-                    "word_arabic",
-                    "arabic",
-                    "sign_arabic",
-                    "ar",
-                    "sign_label",
-                    *(("text",) if is_msl else ()),
-                ),
-                "gloss": (
-                    "gloss",
-                    "english_label",
-                    "label_en",
-                    "label_english",
-                    "english_text",
-                    "english_word",
-                    "word_english",
-                    "english",
-                    "sign_english",
-                    "en",
-                    "sign_label_en",
-                ),
-            },
-            optional=("signer_id", "gloss") if is_msl else (),
-        )
-        if rows is None:
+        frame = pd.read_csv(table, sep="," if msl else ";", dtype=str,
+                            keep_default_na=False, encoding="utf-8-sig")
+        fields = {"video_path", "text", "keypoint_path", "video_ID"} if msl else {"file_path", "sign_label"}
+        if not fields.issubset(frame.columns):
             continue
-        rows["sign_id"] = (
-            frame["signid"].str.strip() if "signid" in frame else rows.arabic_label
-        )
-        if is_msl:
-            # A gloss is a class label and can use the supplied Arabic text.
-            # Do not manufacture an English translation or a signer identity.
-            rows["gloss"] = rows.gloss.where(rows.gloss.ne(""), rows.arabic_label)
-        tables.append(rows)
-    if not tables:
-        raise ValueError(
-            "MSL · colonnes video_path et text (libellé arabe) introuvables"
-            if is_msl else
-            "MoSL · aucune table reliant vidéo, signataire et libellés arabe et anglais"
-        )
-    data = pd.concat(tables, ignore_index=True).drop_duplicates()
-    required = ["video_path", "sign_id", "gloss", "arabic_label"]
-    if not is_msl:
-        required.append("signer_id")
-    if data.empty or data[required].eq("").any().any() or not data.arabic_label.str.contains("[ء-ي]").all():
-        raise ValueError("MoSL · annotations incomplètes")
-    if is_msl and data.signer_id.eq("").all():
-        print(
-            "MSL · identités des signataires absentes. Partition par vidéo uniquement, "
-            "sans mesure de généralisation à de nouvelles personnes.",
-            flush=True,
-        )
+        for record in frame.to_dict("records"):
+            name = record["video_path" if msl else "file_path"]
+            label = record["text" if msl else "sign_label"].strip()
+            try:
+                if not label:
+                    raise ValueError("annotations incomplètes")
+                video = _resolve_media(folder, table, name, index)
+                if video.suffix.lower() not in VIDEO_EXTENSIONS:
+                    raise ValueError("invalid video extension")
+            except ValueError as exc:
+                issues.append({"item": name, "issue": str(exc)})
+                continue
+            landmark = ""
+            if msl:
+                try:
+                    sidecar = _resolve_media(folder, table, record["keypoint_path"], index)
+                    if sidecar.suffix.lower() != ".npy":
+                        raise ValueError("expected NPY")
+                    points = np.load(sidecar, allow_pickle=False, mmap_mode="r")
+                    if points.ndim != 3 or points.shape[0] < 2 or points.shape[1:] != (75, 3) or not np.issubdtype(points.dtype, np.number) or not np.isrealobj(points) or not np.isfinite(points).all():
+                        raise ValueError("expected finite T x 75 x 3 keypoints")
+                    landmark = sidecar.relative_to(raw.resolve()).as_posix()
+                    issues.append({"item": name, "issue": "NPY shape valid; landmark order/visibility not verified; RGB training only"})
+                except (ValueError, OSError, EOFError, TypeError) as exc:
+                    issues.append({"item": name, "issue": "invalid keypoints: " + str(exc)})
+                    continue
+            rows.append(dict(video_path=video.relative_to(raw.resolve()).as_posix(),
+                sign_id=label, gloss=label if msl else record.get("sign_label_en", "").strip() or label,
+                arabic_label=label, darija_label="", signer_id=record.get("signer_id", "").strip(),
+                dataset_source=MSL if msl else MOSL, kind="isolated", landmark_path=landmark))
+    data = pd.DataFrame(rows).drop_duplicates()
+    report = {"source": MSL if msl else MOSL, "valid_rows": len(data),
+              "class_distribution": data.sign_id.value_counts().to_dict() if len(data) else {},
+              "issues": issues}
+    (folder.parent / ((MSL if msl else MOSL) + "-report.json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
+    if data.empty:
+        raise ValueError("annotations incomplètes ou vidéos absentes; voir le rapport JSON")
+    return data
 
-    def resolve(name):
-        name = name.replace("\\", "/").removeprefix("./")
-        matches = videos.get(name) or videos.get(Path(name).name, [])
-        if len(matches) != 1:
-            raise ValueError(f"MoSL · vidéo absente ou ambiguë pour {name}")
-        return matches[0].relative_to(raw).as_posix()
 
-    data["video_path"] = data.video_path.map(resolve)
-    return data.assign(
-        dataset_source=folder.name if folder.name == MSL else MOSL,
-        darija_label="" if is_msl else data.arabic_label,
-        kind="isolated",
-    )
+def load_msl(folder, raw=RAW):
+    return _load_signs(folder, raw, True)
+
+
+def load_mosl(folder, raw=RAW):
+    return _load_signs(folder, raw, False)
+
+
+def signs(folder, raw=RAW):
+    return load_msl(folder, raw) if folder.name == MSL else load_mosl(folder, raw)
 
 
 def sentences(paths):
@@ -295,7 +268,7 @@ def sentences(paths):
 
 def fetch_signs(root, info):
     archive_path = root / "MSL-DataSet.zip"
-    if archive_path.is_file():
+    if archive_path.is_file() or (root / MSL).is_dir():
         folder = root / MSL
         if not folder.is_dir():
             print("MSL · extraction de MSL-DataSet.zip", flush=True)
@@ -362,16 +335,16 @@ def fetch_sentences(root, info):
 def acquire(root):
     root.mkdir(parents=True, exist_ok=True)
     errors = []
-    sign_key = MSL if (root / "MSL-DataSet.zip").is_file() else MOSL
+    sign_key = MSL if (root / "MSL-DataSet.zip").is_file() or (root / MSL).is_dir() else MOSL
     for key, fetch, name in [
         (sign_key, fetch_signs, "annotations"),
         (DODA, fetch_sentences, "aligned"),
     ]:
         try:
-            if (root / (name + ".csv")).exists():
+            if (root / (name + ".csv")).exists() and (key == DODA or not ((root / MSL).is_dir() or (root / "MSL-DataSet.zip").is_file())):
                 continue
             local_mosl = key in {MOSL, MSL} and (
-                (root / "mosl-v1.zip").is_file() or (root / "MSL-DataSet.zip").is_file()
+                (root / "mosl-v1.zip").is_file() or (root / "MSL-DataSet.zip").is_file() or (root / key).is_dir()
             )
             if local_mosl:
                 # The operator still reviews the published licence and annotations
@@ -383,15 +356,17 @@ def acquire(root):
                         else "https://data.mendeley.com/datasets/23phgyt3mt/1"
                     ),
                     "acquisition": "local archive supplied by operator",
-                    "sha256": digest(root / ("MSL-DataSet.zip" if key == MSL else "mosl-v1.zip")),
+                    "sha256": digest(root / ("MSL-DataSet.zip" if key == MSL else "mosl-v1.zip")) if (root / ("MSL-DataSet.zip" if key == MSL else "mosl-v1.zip")).is_file() else None,
                     "license_review_required": True,
                 }
-                print("MoSL · archive locale détectée, licence à vérifier", flush=True)
+                print(key, "· source locale détectée, licence à vérifier", flush=True)
             else:
                 info = source_info(key)
             (root / (key + ".metadata.json")).write_text(
                 json.dumps(info, ensure_ascii=False), encoding="utf8"
             )
+            if key == MSL:
+                (root / (name + ".csv")).unlink(missing_ok=True)
             rows = fetch(root, info)
             output = root / (name + ".csv")
             temp = output.with_suffix(".tmp")

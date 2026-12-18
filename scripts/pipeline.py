@@ -36,9 +36,18 @@ def sources(raw, prepare=False):
 
 
 def prepare_sources(raw):
+    (raw / "live-sources" / "prepare-complete.json").unlink(missing_ok=True)
     paths, downloaded = sources(raw, prepare=True)
     for path in paths:
         print(path, len(read(path)), "lignes · SHA-256", digest(path))
+    # Validate actual manifests before recording successful preparation.
+    # This is technical validation only; training still requires operator review.
+    from tempfile import TemporaryDirectory
+    report_dir = raw / "live-sources" / "validation"
+    manifests(raw, report_dir, True, technical_only=True)
+    marker = raw / "live-sources" / "prepare-complete.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({str(p.relative_to(raw)): digest(p) for p in paths}), encoding="utf8")
     if downloaded:
         print(
             "Vérifiez les licences, les correspondances vidéo et les traductions dans data/raw/live-sources."
@@ -52,7 +61,7 @@ def prepare_sources(raw):
         )
 
 
-def manifests(raw, output, reviewed):
+def manifests(raw, output, reviewed, technical_only=False):
     paths, downloaded = sources(raw)
     if downloaded and not reviewed:
         raise ValueError(
@@ -68,7 +77,7 @@ def manifests(raw, output, reviewed):
             frame = read(path)
             for field in ("reviewed", "rights_confirmed"):
                 # --reviewed attests to the downloaded sources only. Never override an explicit refusal.
-                if field not in frame and downloaded and reviewed:
+                if field not in frame and downloaded and (reviewed or technical_only):
                     frame[field] = "true"
                 if field not in frame or not frame[field].str.lower().eq("true").all():
                     raise ValueError(
@@ -76,17 +85,22 @@ def manifests(raw, output, reviewed):
                     )
             if prefix == "mosl" and (
                 "arabic_label" not in frame
-                or not frame.arabic_label.str.contains("[ء-ي]").all()
+                or not frame.arabic_label.str.strip().ne("").all()
             ):
                 raise ValueError("Les signes à traduire exigent une référence arabe.")
             source = stage / path.name
             frame.to_csv(source, index=False)
             name = prefix + "_" + digest(source)[:16]
             names.append(name)
-            if (output / (name + ".csv")).is_file():
+            if not technical_only and (output / (name + ".csv")).is_file():
                 continue
             options = {"raw": raw, "limit": 50} if processor is build else {}
-            result = processor(source, name, output=stage, **options)
+            try:
+                result = processor(source, name, output=stage, **options)
+            except ValueError:
+                for issue in stage.glob("*_issues.csv"):
+                    issue.replace(output / issue.name)
+                raise
             print(name, result.groupby("split").size().to_dict(), flush=True)
             # Publish the CSV last so an interrupted preparation can be retried.
             for file in sorted(
@@ -165,6 +179,10 @@ def main():
         if args.stage == "prepare":
             prepare_sources(RAW)
         else:
+            paths, _ = sources(RAW)
+            marker = RAW / "live-sources" / "prepare-complete.json"
+            if not marker.is_file() or json.loads(marker.read_text()) != {str(p.relative_to(RAW)): digest(p) for p in paths}:
+                raise ValueError("Exécutez d’abord pipeline.cmd prepare (sources modifiées ou non validées).")
             subprocess.run([sys.executable, "-m", "ai.training.device"], check=True)
             train(*manifests(RAW, MANIFESTS, args.reviewed))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:

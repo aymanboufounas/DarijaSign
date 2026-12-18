@@ -67,7 +67,13 @@ def build(path, name, limit=100, ratios=(0.7, 0.15, 0.15), raw=RAW, output=MANIF
     with TemporaryDirectory() as stage:
         csv = Path(stage) / "input.csv"
         data.to_csv(csv, index=False)
-        indexed = prepare(csv, raw, Path(stage) / target.name, limit, 5, 42)
+        try:
+            indexed = prepare(csv, raw, Path(stage) / target.name, limit, 5, 42)
+        except ValueError:
+            issues = Path(stage) / f"{name}_issues.csv"
+            if issues.exists():
+                (output / issues.name).write_bytes(issues.read_bytes())
+            raise
         if tuple(ratios) != (0.7, 0.15, 0.15):
             indexed = split_groups(indexed, ratios)
         indexed.to_csv(csv, index=False)
