@@ -21,6 +21,8 @@ En cas d’erreur Docker de type GPU, vérifier le moteur WSL 2, le pilote et `n
 
 ## ElevenLabs
 
+Si Mendeley renvoie HTTP 403, ouvrir [la page officielle MoSL v1](https://data.mendeley.com/datasets/23phgyt3mt/1) dans le navigateur Windows. Télécharger l’archive complète et l’enregistrer sous `data/raw/live-sources/mosl-v1.zip`. Relancer `pipeline.cmd`. L’archive locale permet de continuer sans appeler les métadonnées Mendeley. La licence reste à vérifier sur la page officielle avant de confirmer l’entraînement. Le fichier DODa déjà préparé est conservé. Si la page officielle refuse aussi l’accès, l’acquisition MoSL reste bloquée et il faut obtenir les fichiers auprès des auteurs.
+
 Créer le fichier local `.env` selon [les commandes Windows](../README.md). Utiliser une clé avec le seul droit de synthèse vocale. Après modification du fichier, relancer `DarijaSign.cmd`. La clé est transmise au conteneur de traduction uniquement. Garder le fichier privé. Toute facturation de la voix dépend du compte ElevenLabs.
 
 Cliquer sur **Écouter** envoie le texte affiché, la langue et la voix au service ElevenLabs. Le serveur utilise `eleven_flash_v2_5` et renvoie du MP3. Pour la darija, il demande la langue arabe. Vérifier la prononciation marocaine de la voix retenue. Les 16 derniers résultats audio peuvent rester en mémoire jusqu’à l’arrêt du service. La traduction reste utilisable en cas d’indisponibilité audio.

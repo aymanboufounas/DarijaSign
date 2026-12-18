@@ -50,6 +50,31 @@ def test_full_acquisition_and_reuse(tmp_path, monkeypatch):
     assert pipeline.read(root / "aligned.csv").iloc[0].english == "example"
 
 
+def test_local_mosl_after_forbidden_preserves_doda(tmp_path, monkeypatch):
+    root = tmp_path / "live-sources"
+    root.mkdir()
+    saved = b"already downloaded DODa\n"
+    (root / "aligned.csv").write_bytes(saved)
+
+    def forbidden(key):
+        from urllib.error import HTTPError
+        raise HTTPError("https://data.mendeley.com", 403, "Forbidden", {}, None)
+
+    monkeypatch.setattr(live_sources, "source_info", forbidden)
+    with pytest.raises(ValueError, match="mosl-v1.zip"):
+        live_sources.acquire(root)
+    with ZipFile(root / "mosl-v1.zip", "w") as archive:
+        archive.writestr("sample.mp4", b"fixture")
+        archive.writestr("labels.csv", "file,signer,ar,en\nsample.mp4,01,مثال,example\n")
+    live_sources.acquire(root)
+    assert (root / "aligned.csv").read_bytes() == saved
+    assert len(pipeline.read(root / "annotations.csv")) == 1
+    info = json.loads((root / (live_sources.MOSL + ".metadata.json")).read_text())
+    assert info["license_review_required"] and info["sha256"]
+    with pytest.raises(ValueError, match="reviewed"):
+        pipeline.manifests(tmp_path, tmp_path / "manifests", False)
+
+
 def test_extract_and_match(tmp_path):
     archive = tmp_path / "source.zip"
     folder = tmp_path / "review"

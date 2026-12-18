@@ -333,7 +333,19 @@ def acquire(root):
         try:
             if (root / (name + ".csv")).exists():
                 continue
-            info = source_info(key)
+            local_mosl = key == MOSL and (root / "mosl-v1.zip").is_file()
+            if local_mosl:
+                # The operator still reviews the published licence and annotations
+                # before training. Do not claim an online licence audit succeeded.
+                info = {
+                    "source": "https://data.mendeley.com/datasets/23phgyt3mt/1",
+                    "acquisition": "local archive supplied by operator",
+                    "sha256": digest(root / "mosl-v1.zip"),
+                    "license_review_required": True,
+                }
+                print("MoSL · archive locale détectée, licence à vérifier", flush=True)
+            else:
+                info = source_info(key)
             (root / (key + ".metadata.json")).write_text(
                 json.dumps(info, ensure_ascii=False), encoding="utf8"
             )
@@ -351,6 +363,15 @@ def acquire(root):
             TypeError,
             BadZipFile,
         ) as exc:
-            errors.append(f"{key} · {exc}")
+            message = f"{key} · {exc}"
+            if key == MOSL and isinstance(exc, HTTPError) and exc.code == 403:
+                message += (
+                    "\nMendeley refuse le téléchargement automatique. Ouvrez "
+                    "https://data.mendeley.com/datasets/23phgyt3mt/1 dans votre navigateur. "
+                    "Téléchargez l’archive complète et placez-la dans "
+                    "data/raw/live-sources/mosl-v1.zip, puis relancez pipeline.cmd. "
+                    "Le téléchargement DODa déjà terminé sera conservé."
+                )
+            errors.append(message)
     if errors:
         raise ValueError("\n".join(errors))
