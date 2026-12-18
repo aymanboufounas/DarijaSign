@@ -46,6 +46,7 @@ def build(path, name, limit=100, ratios=(0.7, 0.15, 0.15), raw=RAW, output=MANIF
             "L’évaluation peut partager les mêmes personnes entre partitions.",
             flush=True,
         )
+    minimum_examples = 3 if protocol == "video_stratified" else 5
     data["sign_id"] = data.sign_id.str.normalize("NFKC")
     for sidecar in data.get("landmark_path", []):
         if sidecar.endswith(".npy"):
@@ -68,7 +69,9 @@ def build(path, name, limit=100, ratios=(0.7, 0.15, 0.15), raw=RAW, output=MANIF
         csv = Path(stage) / "input.csv"
         data.to_csv(csv, index=False)
         try:
-            indexed = prepare(csv, raw, Path(stage) / target.name, limit, 5, 42)
+            indexed = prepare(
+                csv, raw, Path(stage) / target.name, limit, minimum_examples, 42
+            )
         except ValueError:
             issues = Path(stage) / f"{name}_issues.csv"
             if issues.exists():

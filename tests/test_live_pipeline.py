@@ -4,6 +4,7 @@ import io
 import json
 from zipfile import ZipFile
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -42,6 +43,7 @@ def test_full_acquisition_and_reuse(tmp_path, monkeypatch):
 
     monkeypatch.setattr(live_sources, "source_info", lambda key: metadata)
     monkeypatch.setattr(live_sources, "download", download)
+    monkeypatch.setattr(pipeline, "manifests", lambda *args, **kwargs: [])
     pipeline.prepare_sources(raw)
     pipeline.prepare_sources(raw)
     assert len(calls) == 2
@@ -130,9 +132,11 @@ def test_msl_exported_metadata_and_local_archive(tmp_path, monkeypatch):
             "v10,MSL-DataSet\\videos\\v10.mp4,MSL-DataSet\\annotations\\v10.txt,MSL-DataSet\\keypoints\\v10.npy,بقرة\n"
             "v11,MSL-DataSet\\videos\\v11.mp4,MSL-DataSet\\annotations\\v11.txt,MSL-DataSet\\keypoints\\v11.npy,بقرة\n",
         )
+        points = io.BytesIO()
+        np.save(points, np.ones((2, 75, 3), dtype=np.float32))
         for video in ("v1", "v10", "v11"):
             z.writestr(f"MSL-DataSet/videos/{video}.mp4", video.encode())
-            z.writestr(f"MSL-DataSet/keypoints/{video}.npy", b"unused-schema")
+            z.writestr(f"MSL-DataSet/keypoints/{video}.npy", points.getvalue())
 
     def unexpected(*args, **kwargs):
         pytest.fail("Local MSL and cached DODa must not trigger network requests")
@@ -191,6 +195,20 @@ def test_unknown_signers_use_video_partitions(synthetic_dataset, tmp_path, ratio
     rows.to_csv(source, index=False)
     with pytest.raises(ValueError, match="partiellement"):
         build(source, "partial", raw=raw, output=output)
+
+
+def test_unknown_signers_accept_three_examples_per_class(synthetic_dataset, tmp_path):
+    from ai.preprocessing.corpus import build
+
+    source, raw = synthetic_dataset
+    rows = pipeline.read(source).groupby("sign_id", group_keys=False).head(3).copy()
+    rows["signer_id"] = ""
+    rows["reviewed"] = rows["rights_confirmed"] = "true"
+    rows.to_csv(source, index=False)
+
+    built = build(source, "three", raw=raw, output=tmp_path)
+    assert len(built) == 6
+    assert built.groupby(["sign_id", "split"]).size().eq(1).all()
 
 
 def test_archive_path(tmp_path):

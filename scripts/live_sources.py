@@ -134,11 +134,13 @@ def _resolve_media(folder, table, value, index):
     parts = Path(name).parts
     if not name or ".." in parts:
         raise ValueError("invalid or missing path")
+    matches = index.get(Path(name).name, [])
+    if Path(name).parent == Path(".") and len(matches) != 1:
+        raise ValueError("missing or ambiguous media: " + name)
     for base in (table.parent, folder):
         candidate = (base / name).resolve()
         if candidate.is_relative_to(folder.resolve()) and candidate.is_file():
             return candidate
-    matches = index.get(Path(name).name, [])
     if len(matches) != 1:
         raise ValueError("missing or ambiguous media: " + name)
     return matches[0]
@@ -148,21 +150,59 @@ def _load_signs(folder, raw, msl):
     index = {}
     for path in folder.rglob("*"):
         if path.is_file() and path.resolve().is_relative_to(folder.resolve()):
-            index.setdefault(path.name, []).append(path.resolve())
+            for key in {path.name, path.stem}:
+                index.setdefault(key, []).append(path.resolve())
     rows, issues = [], []
     for table in sorted(folder.rglob("*.csv")):
         if msl and table.name.lower() != "metadata.csv":
             continue
-        frame = pd.read_csv(table, sep="," if msl else ";", dtype=str,
-                            keep_default_na=False, encoding="utf-8-sig")
-        fields = {"video_path", "text", "keypoint_path", "video_ID"} if msl else {"file_path", "sign_label"}
-        if not fields.issubset(frame.columns):
+        frame = _table(table)
+        official_msl = msl and {
+            "videoid", "videopath", "keypointpath", "text"
+        }.issubset(frame.columns)
+        if official_msl:
+            selected = pd.DataFrame(
+                {
+                    "video_path": frame.videopath,
+                    "arabic_label": frame.text,
+                    "gloss": frame.text,
+                    "signer_id": "",
+                    "keypoint_path": frame.keypointpath,
+                }
+            )
+        else:
+            selected = _select(
+                frame,
+                {
+                    "video_path": (
+                        "video_path", "video_filename", "filename", "video_name",
+                        "video", "file", "video_id", "file_path",
+                    ),
+                    "signer_id": (
+                        "signer_id", "signer", "signer_no", "signer_code",
+                        "person_id", "participant_id", "participant", "subject_id",
+                        "signer_number",
+                    ),
+                    "arabic_label": (
+                        "arabic_label", "label_ar", "label_arabic", "arabic_text",
+                        "arabic_word", "word_arabic", "arabic", "sign_arabic",
+                        "ar", "sign_label",
+                    ),
+                    "gloss": (
+                        "gloss", "english_label", "label_en", "label_english",
+                        "english_text", "english_word", "word_english", "english",
+                        "sign_english", "en", "sign_label_en",
+                    ),
+                },
+                optional=("signer_id", "gloss") if msl else ("gloss",),
+            )
+        if selected is None:
             continue
-        for record in frame.to_dict("records"):
-            name = record["video_path" if msl else "file_path"]
-            label = record["text" if msl else "sign_label"].strip()
+        for row_index, record in selected.iterrows():
+            name = record.video_path
+            label = record.arabic_label.strip()
             try:
-                if not label:
+                if not label or (official_msl and not re.search("[ء-ي]", label)):
                     raise ValueError("annotations incomplètes")
                 video = _resolve_media(folder, table, name, index)
                 if video.suffix.lower() not in VIDEO_EXTENSIONS:
@@ -171,9 +211,9 @@ def _load_signs(folder, raw, msl):
                 issues.append({"item": name, "issue": str(exc)})
                 continue
             landmark = ""
-            if msl:
+            if official_msl:
                 try:
-                    sidecar = _resolve_media(folder, table, record["keypoint_path"], index)
+                    sidecar = _resolve_media(folder, table, record.keypoint_path, index)
                     if sidecar.suffix.lower() != ".npy":
                         raise ValueError("expected NPY")
                     points = np.load(sidecar, allow_pickle=False, mmap_mode="r")
@@ -185,8 +225,9 @@ def _load_signs(folder, raw, msl):
                     issues.append({"item": name, "issue": "invalid keypoints: " + str(exc)})
                     continue
             rows.append(dict(video_path=video.relative_to(raw.resolve()).as_posix(),
-                sign_id=label, gloss=label if msl else record.get("sign_label_en", "").strip() or label,
-                arabic_label=label, darija_label="", signer_id=record.get("signer_id", "").strip(),
+                sign_id=frame.signid.iloc[row_index].strip() if "signid" in frame else label,
+                gloss=record.gloss.strip() or label,
+                arabic_label=label, darija_label="", signer_id=record.signer_id.strip(),
                 dataset_source=MSL if msl else MOSL, kind="isolated", landmark_path=landmark))
     data = pd.DataFrame(rows).drop_duplicates()
     report = {"source": MSL if msl else MOSL, "valid_rows": len(data),
@@ -194,6 +235,8 @@ def _load_signs(folder, raw, msl):
               "issues": issues}
     (folder.parent / ((MSL if msl else MOSL) + "-report.json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
     if data.empty:
+        if any("ambiguous media" in issue["issue"] for issue in issues):
+            raise ValueError("MoSL · vidéo absente ou ambiguë")
         raise ValueError("annotations incomplètes ou vidéos absentes; voir le rapport JSON")
     return data
 

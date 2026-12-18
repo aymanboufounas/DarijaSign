@@ -25,7 +25,7 @@ Après mise à jour avec `git pull --ff-only origin main`, relancer `pipeline.cm
 
 Pour ce corpus sans identités, l’entraînement utilise une partition par vidéo stratifiée par classe. Les métadonnées du modèle et le rapport d’évaluation portent `split_protocol=video_stratified`. Les résultats ne permettent pas de mesurer la généralisation à de nouvelles personnes. Quand les identités sont complètes, le protocole reste `signer_independent`. Les identités partiellement renseignées déclenchent une erreur afin de clarifier le protocole.
 
-L’entraînement exige toujours au moins deux classes ayant chacune cinq vidéos distinctes et décodables. L’import réussi ne garantit pas cette couverture. Aucune vidéo n’est dupliquée pour atteindre ce seuil.
+L’entraînement exige toujours au moins deux classes distinctes et décodables. Avec des identités de signataires, chaque classe doit contenir cinq vidéos et trois personnes. Si aucune identité n’est fournie, trois vidéos par classe sont acceptées afin d’alimenter train, validation et test. Ce dernier cas produit seulement une démonstration technique, car chaque partition ne contient qu’un exemple par classe et des personnes peuvent être partagées. L’import réussi ne garantit pas cette couverture. Aucune vidéo n’est dupliquée pour atteindre un seuil.
 
 Les modèles terminés sont identifiés par le manifeste et ses empreintes. Dans `artifacts/models/studio`, les fichiers `progress.json` donnent les mesures par époque. Un fichier `complete.json` apparaît après rechargement du modèle et calcul des empreintes. Une nouvelle exécution vérifie les sorties existantes avant de les réutiliser.
 
