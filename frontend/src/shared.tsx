@@ -6,27 +6,15 @@ export const languages = {
   english: "Anglais",
 };
 export type Lang = keyof typeof languages;
-export type Model = { kind: string; run: string };
 export type Health = {
-  gpu: {
-    name: string;
-    used: number | null;
-    total: number | null;
-    utilization: number | null;
-  }[];
   speech: boolean;
   voices: string[];
-  models: Model[];
-  kinds: string[];
+  live: { recognition: boolean; languages: Lang[]; version: string } | null;
 };
 export type Prefs = {
   language: Lang;
   voice: string;
-  run: string;
-  translator: string;
   overlay: boolean;
-  resolution: number;
-  fps: number;
   camera: string;
 };
 export type Config = {
@@ -127,14 +115,22 @@ export function Speech({
           <audio controls autoPlay src={url} />
           <a
             href={url}
-            download="darijasign.wav"
+            download="darijasign.mp3"
             aria-label="Télécharger le son"
           >
             <Download />
           </a>
         </>
       ) : (
-        <button disabled={!text || !enabled || busy} onClick={play}>
+        <button
+          disabled={!text.trim() || !enabled || busy}
+          onClick={play}
+          title={
+            enabled
+              ? "Envoyer le texte à ElevenLabs"
+              : "Clé ElevenLabs requise sur le serveur"
+          }
+        >
           <Volume2 />
           {busy ? "Synthèse…" : "Écouter"}
         </button>
@@ -148,9 +144,7 @@ export function Language({ prefs, set }: Config) {
     <select
       aria-label="Langue cible"
       value={prefs.language}
-      onChange={(e) =>
-        set({ language: e.target.value as Lang, translator: "" })
-      }
+      onChange={(e) => set({ language: e.target.value as Lang })}
     >
       {Object.entries(languages).map(([k, v]) => (
         <option key={k} value={k}>

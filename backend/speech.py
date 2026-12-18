@@ -1,69 +1,79 @@
-"""Explicit, on-demand Gemini speech synthesis. Audio is cached only in memory."""
+"""Only the text explicitly selected for playback leaves the workstation."""
 
-import base64
-import io
 import os
+import re
 import ssl
-import wave
 from functools import lru_cache
 
 import httpx
 from fastapi import HTTPException
 
-VOICES = ("Kore", "Puck", "Aoede", "Charon")
-LANG = {"english": "English", "french": "French", "darija": "Moroccan Darija"}
-ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
+ENDPOINT = "https://api.elevenlabs.io/v1/text-to-speech"
+LANGUAGES = {"darija": "ar", "english": "en", "french": "fr"}
+VOICES = {"George": "JBFqnCBsd6RMkjVDRZzb", "Sarah": "EXAVITQu4vr4xnSDxMaL"}
+
+
+def voices():
+    custom = os.getenv("ELEVENLABS_VOICE_ID", "").strip()
+    return {"Ma voix": custom, **VOICES} if custom else VOICES
+
+
+def configured():
+    return bool(os.getenv("ELEVENLABS_API_KEY", "").strip())
+
+
+def speak(text, language, voice=None):
+    text = text.strip()
+    if not text or language not in LANGUAGES:
+        raise HTTPException(422, "Texte ou langue invalide.")
+    options = voices()
+    voice_id = options.get(voice or next(iter(options)), "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", voice_id):
+        raise HTTPException(422, "Voix ElevenLabs indisponible.")
+    if not configured():
+        raise HTTPException(503, "La clé ElevenLabs manque sur le serveur.")
+    return _generate(text, LANGUAGES[language], voice_id)
 
 
 @lru_cache(maxsize=16)
-def speak(text, language, voice):
-    key = os.getenv("GEMINI_API_KEY")
-    if not key:
-        raise HTTPException(503, "Synthèse vocale non configurée")
-    payload = {
-        "contents": [
-            {
-                "parts": [
-                    {
-                        "text": f"Read aloud verbatim in {LANG[language]}. Do not translate.\n{text}"
-                    }
-                ]
-            }
-        ],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}
-            },
-        },
-    }
+def _generate(text, language_code, voice_id):
     try:
         with httpx.Client(timeout=40, verify=ssl.create_default_context()) as client:
             response = client.post(
-                ENDPOINT, json=payload, headers={"x-goog-api-key": key}
+                f"{ENDPOINT}/{voice_id}",
+                params={"output_format": "mp3_44100_128"},
+                headers={
+                    "xi-api-key": os.environ["ELEVENLABS_API_KEY"].strip(),
+                    "Accept": "audio/mpeg",
+                },
+                json={
+                    "text": text,
+                    "model_id": "eleven_flash_v2_5",
+                    "language_code": language_code,
+                },
             )
-        if response.status_code == 429:
-            raise HTTPException(
-                429,
-                "Limite vocale atteinte. Réessayez plus tard.",
-                headers={"Retry-After": response.headers.get("Retry-After", "60")},
-            )
-        response.raise_for_status()
-        data = response.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
-        if (
-            not data["mimeType"].lower().startswith("audio/l16")
-            or "rate=24000" not in data["mimeType"]
-        ):
-            raise ValueError()
-        pcm = base64.b64decode(data["data"], validate=True)
-        if not pcm or len(pcm) % 2:
-            raise ValueError()
-    except (httpx.HTTPError, ValueError, IndexError, KeyError, TypeError) as exc:
+    except httpx.HTTPError:
+        raise HTTPException(502, "Connexion à ElevenLabs impossible.") from None
+    if response.status_code == 429:
+        delay = response.headers.get("Retry-After", "")
         raise HTTPException(
-            502, "Audio indisponible. Le texte reste accessible."
-        ) from exc
-    out = io.BytesIO()
-    with wave.open(out, "wb") as wav:
-        wav.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
-        wav.writeframes(pcm)
-    return out.getvalue()
+            429,
+            "Limite ElevenLabs atteinte. Réessayez plus tard.",
+            headers={"Retry-After": delay if delay.isdigit() else "60"},
+        )
+    if response.status_code in (401, 402, 403):
+        raise HTTPException(502, "Vérifiez la clé, les droits et le quota ElevenLabs.")
+    if response.status_code in (404, 422):
+        raise HTTPException(502, "ElevenLabs ne peut pas utiliser cette voix.")
+    media_type = response.headers.get("content-type", "").split(";")[0].lower()
+    if (
+        not response.is_success
+        or media_type not in ("audio/mpeg", "audio/mp3")
+        or not response.content
+    ):
+        raise HTTPException(502, "Audio ElevenLabs indisponible.")
+    return response.content
+
+
+def clear_cache():
+    _generate.cache_clear()

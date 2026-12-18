@@ -16,6 +16,12 @@ Sur la révision Git ci-dessus, le pointeur LFS annonce 229 170 725 octets et le
 
 Le fichier indépendant sentences/sentences.csv de cette révision est accessible. Son empreinte SHA-256 est f5c001982237b2e0c095db3e0fc2f7e3123cee044762ed1e855e24bfde35d62d. Sur **48 839 lignes** lues en chaînes et débarrassées des espaces externes, il y a 21 champs anglais vides et 77 répétitions exactes au-delà de la première occurrence. Les deux groupes peuvent se recouper. Les colonnes darija, eng et darija_ar comportent respectivement 48 504, 45 606 et 47 858 valeurs distinctes. Ce fichier parallèle darija–anglais n’apporte ni arabe standard ni français ni grammaire signée. Le contrôle structurel ne certifie pas la qualité linguistique.
 
+## Pipeline Windows
+
+Depuis la racine, lancer `pipeline.cmd prepare` pour les deux sources du trajet en direct. Les téléchargements, métadonnées et propositions d’alignement restent dans `data/raw/live-sources`. Vérifier les deux tables `annotations.csv` et `aligned.csv`, les licences et les correspondances. La commande `pipeline.cmd train --reviewed` atteste cette vérification pour les deux tables avant la préparation et l’entraînement sur le portable. La page Web ne demande aucun import.
+
+Si le format de publication n’est pas pris en charge, le pipeline accepte une paire de fichiers déjà vérifiés nommés `data/raw/annotations.csv` et `data/raw/aligned.csv`, selon les contrats ci-dessous. Ces fichiers ont priorité sur le téléchargement et exigent les deux indicateurs de revue par ligne. Conserver les vidéos sous `data/raw`. Puis lancer `pipeline.cmd train`.
+
 ## Acquisition contrôlée
 
 Depuis la racine, dans l’environnement activé :
@@ -36,7 +42,7 @@ Extraire chaque version dans un dossier distinct. Faire correspondre les enregis
 
 ## Contrats d’entrée
 
-Le Gestionnaire exporte les annotations de la collecte avec rights_confirmed à faux. Examiner les droits séparément. Pour chaque ligne retenue, reviewed et rights_confirmed doivent être vrais après vérification. Les conditions doivent être décrites sans révéler l’identité. Le champ kind distingue isolated et continuous. Seules les lignes isolated alimentent ce modèle.
+L’API de collecte du serveur de recherche laisse rights_confirmed à faux. Examiner les droits séparément. Pour chaque ligne retenue, reviewed et rights_confirmed doivent être vrais après vérification. Les conditions doivent être décrites sans révéler l’identité. Le champ kind distingue isolated et continuous. Seules les lignes isolated alimentent ce modèle.
 
 ```text
 video_path,sign_id,gloss,arabic_label,darija_label,signer_id,dataset_source,kind,condition,landmark_path,reviewed,rights_confirmed

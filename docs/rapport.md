@@ -21,9 +21,9 @@ flowchart LR
     Q -->|Signe accepté| T[Référence arabe vérifiée]
     T --> N[SentencePiece et Seq2Seq local]
     N --> U
-    U -->|Lecture à la demande| S[Backend Gemini TTS]
-    S -->|WAV| U
-    A -->|Collecte consentie et historique volontaire| P[(PostgreSQL)]
+    U -->|Lecture à la demande| S[Backend ElevenLabs]
+    S -->|MP3| U
+    B2[API de recherche séparée] -->|Collecte consentie et historique volontaire| P[(PostgreSQL)]
 ```
 
 ```mermaid
@@ -57,12 +57,12 @@ Les 12 tables PostgreSQL sont décrites dans [schema.sql](schema.sql). Les annot
 | Contrôle | Résultat de l’instance cloud |
 |---|---|
 | Python 3.11.18 et TensorFlow 2.18.1 | Produit matriciel CPU vérifié, aucun GPU exposé |
-| Tests Python | 28 réussis dont les 6 tests d’origine, 17 avertissements de dépréciation, aucun échec |
+| Tests Python | 36 réussis, 17 avertissements, aucun échec |
 | Keras | Passages avant de dimensionnement, masquage et structures sérialisables. Aucun poids expérimental publié |
 | PostgreSQL 16, FastAPI et Docker | SQL, page HTML, API, JPEG et WebSocket validés sur hôte et dans le conteneur |
-| Navigateur Chromium | 360, 390, 1 024 et 1 440 px, caméra simulée, import d’image, six pages, aucun débordement horizontal détecté |
+| Navigateur Chromium | 360, 390, 1 024 et 1 440 px, caméra simulée, import d’image, page unique, aucun débordement horizontal détecté |
 | Aller-retour local JPEG/PNG sans modèle | Une image PNG de contrôle, un échauffement puis 10 requêtes. Moyenne 14,23 ms, P95 14,99 ms sur cette instance. Mesure du transport et du décodage uniquement |
-| Synthèse vocale | Tests simulés du protocole PCM/WAV, cache, quota 429 et absence de clé. Aucun essai vocal réel |
+| Synthèse vocale | Tests simulés du protocole ElevenLabs MP3, cache, quota 429 et absence de clé. Aucun essai vocal réel |
 | Budget GPU | Aucune allocation, aucune utilisation des crédits, dépense cloud de 0 USD. Coût électrique du portable non mesuré |
 
 Les données de formes synthétiques de Pytest restent temporaires. Les taux de reconnaissance, BLEU, chrF, performances sur la RTX et qualité de la voix ne sont pas mesurés. Les fichiers metrics.json sont générés uniquement à partir d’expériences réalisées. Les étapes CUDA, entraînement prolongé, annulation et restauration sur GPU restent à valider sur le portable.
@@ -72,7 +72,7 @@ Les données de formes synthétiques de Pytest restent temporaires. Les taux de 
 1. Auditer les droits et les étiquettes avec des personnes maîtrisant la langue des signes marocaine. Établir une procédure de retrait. Définir les signes statiques et dynamiques et sélectionner les classes disposant de répétitions et de personnes suffisantes.
 2. Geler les partitions et les empreintes. Comparer les modèles sur le même corpus. Mesurer précision, rappel, exactitude, F1 macro et pondéré, rejets et confusion par classe. Rapporter la dispersion entre personnes, les gestes rapides, les fonds, les distances, l’éclairage et les occultations. Les contrôles synthétiques ne remplacent pas ces essais.
 3. Sur les textes alignés, comparer BLEU et chrF à conventions de normalisation fixes. Faire évaluer à l’aveugle le sens, la grammaire et les omissions par des utilisateurs qualifiés. Examiner les erreurs exportées localement et protéger les références personnelles.
-4. Chronométrer capture, attente de fenêtre, prétraitement, inférence et lecture séparément. Évaluer la prononciation en darija dans plusieurs contextes avec accord préalable pour le transfert du texte à Google. Consigner voix, exemples, région linguistique et désaccords.
+4. Chronométrer capture, attente de fenêtre, prétraitement, inférence et lecture séparément. Évaluer la prononciation en darija dans plusieurs contextes avec accord préalable pour le transfert du texte à ElevenLabs. Consigner voix, exemples, région linguistique et désaccords.
 5. Pour les séquences continues, constituer un jeu distinct avec segmentation, gloses et références de phrases. Étudier CTC ou un encodeur-décodeur et le taux d’erreur sur gloses seulement après cet alignement.
 
-Références techniques complémentaires : [correspondance avec le cours](../COURSE_MAPPING.md), [TensorFlow GPU](https://www.tensorflow.org/install/pip), [NVIDIA WSL](https://docs.nvidia.com/cuda/wsl-user-guide/), [Gemini TTS](https://ai.google.dev/gemini-api/docs/speech-generation).
+Références techniques complémentaires : [correspondance avec le cours](../COURSE_MAPPING.md), [TensorFlow GPU](https://www.tensorflow.org/install/pip), [NVIDIA WSL](https://docs.nvidia.com/cuda/wsl-user-guide/), [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert).

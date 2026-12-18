@@ -12,17 +12,22 @@ def verify(port):
     root = f"127.0.0.1:{port}"
     with httpx.Client(base_url="http://" + root, timeout=20) as client:
         assert "DarijaSign" in client.get("/").raise_for_status().text
-        assert client.get("/api/health").raise_for_status().json()["status"] == "ok"
-        assert "sets" in client.get("/api/datasets").raise_for_status().json()
+        health = client.get("/api/health").raise_for_status().json()
+        assert health["status"] == "ok"
+        active = health["live"]["recognition"]
         jpeg = cv2.imencode(".jpg", np.zeros((48, 48, 3), np.uint8))[1].tobytes()
         result = client.post("/api/recognize", files={"file": ("blank.jpg", jpeg)})
-        assert result.raise_for_status().json()["status"] == "untrained"
+        assert result.raise_for_status().json()["status"] in (
+            {"no_sign", "need_frames"} if active else {"untrained"}
+        )
     with connect("ws://" + root + "/ws/live", open_timeout=10) as socket:
         import json
 
         socket.send(jpeg)
-        assert json.loads(socket.recv(timeout=10))["status"] == "untrained"
-    print("OK · React, FastAPI, PostgreSQL, JPEG, WebSocket (sans modèle sélectionné)")
+        assert json.loads(socket.recv(timeout=10))["status"] == (
+            "capturing" if active else "untrained"
+        )
+    print("OK · React, FastAPI, JPEG, WebSocket", health["live"])
 
 
 if __name__ == "__main__":

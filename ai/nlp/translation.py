@@ -73,10 +73,19 @@ def vector(tokens, length=LENGTH):
 
 
 def pairs(rows, src, dst, target):
-    source = np.stack([vector(src.encode(x) + [END]) for x in rows.arabic])
-    text = np.stack(
-        [vector([START] + dst.encode(y) + [END], LENGTH + 1) for y in rows[target]]
-    )
+    # Never truncate one side of a pair or let a long sentence abort a whole run.
+    encoded = [
+        (src.encode(x), dst.encode(y)) for x, y in zip(rows.arabic, rows[target])
+    ]
+    kept = [(x, y) for x, y in encoded if max(len(x), len(y)) < LENGTH]
+    if not kept:
+        raise ValueError("Aucune paire compatible avec la longueur du modèle")
+    if len(kept) != len(encoded):
+        print(
+            target, len(encoded) - len(kept), "paires trop longues écartées", flush=True
+        )
+    source = np.stack([vector(x + [END]) for x, _ in kept])
+    text = np.stack([vector([START] + y + [END], LENGTH + 1) for _, y in kept])
     return {"source": source, "decoder": text[:, :-1]}, text[:, 1:]
 
 
@@ -108,7 +117,7 @@ def seq2seq(n_source, n_target, bidirectional=True):
 
 def translate(model, src, dst, text):
     ids = src.encode(normalize(text))
-    if not ids or UNKNOWN in ids:
+    if not ids or len(ids) >= LENGTH or UNKNOWN in ids:
         return None
     source = vector(ids + [END])[None, :]
     decoded = [START]

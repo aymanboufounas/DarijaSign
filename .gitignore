@@ -1,4 +1,8 @@
 .venv/
+.env
+.env.*
+!.env.example
+.darija/
 __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/

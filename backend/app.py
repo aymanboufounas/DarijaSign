@@ -1,7 +1,6 @@
 """Local, private, single-process workstation. No automatic collection."""
 
 import json
-import os
 import re
 from collections import deque
 from contextlib import asynccontextmanager
@@ -32,7 +31,7 @@ from ai.computer_vision.landmarks import detect
 from ai.nlp.translation import LANGUAGES
 from ai.preprocessing.corpus import MANIFESTS, RAW, build, read
 from ai.preprocessing.parallel import prepare_text
-from ai.recognition.inference import models, recognize, text_to_text
+from ai.recognition.inference import defaults, models, recognize, text_to_text
 from ai.training.device import inventory
 from ai.training.run import KINDS, NAME, ROOT, RUNS
 from backend import collection, db, jobs, speech
@@ -56,7 +55,11 @@ async def lifespan(app):
     engine.dispose()
 
 
-app = FastAPI(title="DarijaSign Studio", lifespan=lifespan)
+app = FastAPI(title="DarijaSign AI", lifespan=lifespan)
+# Keep the live server independent of the research database and collection APIs.
+live_app = FastAPI(
+    title="DarijaSign AI", docs_url=None, redoc_url=None, openapi_url=None
+)
 
 
 def trusted(request):
@@ -65,6 +68,7 @@ def trusted(request):
 
 
 @app.middleware("http")
+@live_app.middleware("http")
 async def private(request, call_next):
     if request.method != "GET" and not trusted(request):
         return Response(status_code=403)
@@ -77,6 +81,7 @@ async def private(request, call_next):
 
 
 @app.exception_handler(ValueError)
+@live_app.exception_handler(ValueError)
 def invalid(request, exc):
     return JSONResponse({"detail": str(exc)[:300]}, 422)
 
@@ -90,32 +95,44 @@ def conflict(request, exc):
 def health():
     with engine.connect() as c:
         c.execute(sa.text("SELECT 1"))
+    return {**live_health(), "models": models(), "gpu": inventory(), "kinds": KINDS}
+
+
+@live_app.get("/api/health")
+def live_health():
+    active = defaults()
     return {
         "status": "ok",
-        "models": models(),
-        "gpu": inventory(),
-        "kinds": KINDS,
-        "speech": bool(os.getenv("GEMINI_API_KEY")),
-        "voices": speech.VOICES,
+        "live": {
+            "version": active["version"],
+            "recognition": "visual" in active,
+            "languages": [
+                lang for lang in LANGUAGES if lang in active and "visual" in active
+            ],
+        },
+        "speech": speech.configured(),
+        "voices": list(speech.voices()),
     }
 
 
 class Text(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     language: Literal["darija", "french", "english"]
-    voice: Literal["Kore", "Puck", "Aoede", "Charon"] = "Kore"
+    voice: str | None = Field(default=None, max_length=50)
     translator: str | None = None
 
 
 @app.post("/api/translate")
+@live_app.post("/api/translate")
 def translate(body: Text):
     return text_to_text(body.text, body.language, body.translator)
 
 
 @app.post("/api/speech")
+@live_app.post("/api/speech")
 def audio(body: Text):
     return Response(
-        speech.speak(body.text, body.language, body.voice), media_type="audio/wav"
+        speech.speak(body.text, body.language, body.voice), media_type="audio/mpeg"
     )
 
 
@@ -139,6 +156,7 @@ def image(data):
 
 
 @app.post("/api/recognize")
+@live_app.post("/api/recognize")
 def upload(
     file: UploadFile,
     language: str = Form("darija"),
@@ -146,6 +164,11 @@ def upload(
     translator: str = Form(""),
 ):
     start = perf_counter()
+    if language not in LANGUAGES:
+        raise HTTPException(422, "Langue inconnue")
+    active = defaults()
+    run = run or active.get("visual")
+    translator = translator or active.get(language)
     suffix = Path(file.filename or "").suffix.lower()
     if suffix in VIDEO_EXTENSIONS:
         with NamedTemporaryFile(suffix=suffix) as f:
@@ -163,6 +186,7 @@ def upload(
 
 
 @app.websocket("/ws/live")
+@live_app.websocket("/ws/live")
 async def live(
     ws: WebSocket,
     language: str = "darija",
@@ -173,6 +197,9 @@ async def live(
     if not trusted(ws) or language not in LANGUAGES:
         return await ws.close(code=1008)
     await ws.accept()
+    active = await run_in_threadpool(defaults)
+    run = run or active.get("visual")
+    translator = translator or active.get(language)
     frames = deque(maxlen=24)
     try:
         while True:
@@ -181,12 +208,19 @@ async def live(
             frame = await run_in_threadpool(image, data)
             frames.append((now, frame))
             result = {"status": "capturing" if run else "untrained"}
-            if run and len(frames) >= 16:
+            if (
+                run
+                and len(frames) >= 16
+                and (len(frames) == 16 or len(frames) % 4 == 0)
+            ):
                 result = await run_in_threadpool(
                     recognize, list(frames), run, language, translator
                 )
                 if result["status"] == "recognized":
                     frames.clear()
+                elif len(frames) == frames.maxlen:
+                    for _ in range(4):
+                        frames.popleft()
             if overlay:
                 points = await run_in_threadpool(detect, frame)
                 result["points"] = points[points[:, 3] > 0, :2].tolist()
@@ -215,7 +249,9 @@ def remember(body: Text):
     with engine.begin() as c:
         c.execute(
             db.history.insert().values(
-                language=body.language, content=body.text, voice=body.voice
+                language=body.language,
+                content=body.text,
+                voice=body.voice or next(iter(speech.voices())),
             )
         )
     return {"saved": True}
@@ -225,7 +261,7 @@ def remember(body: Text):
 def forget(item: int):
     with engine.begin() as c:
         c.execute(db.history.delete().where(db.history.c.id == item))
-    speech.speak.cache_clear()
+    speech.clear_cache()
     return Response(status_code=204)
 
 
@@ -357,3 +393,4 @@ def metrics():
 dist = ROOT / "frontend/dist"
 if dist.is_dir():
     app.mount("/", StaticFiles(directory=dist, html=True), name="studio")
+    live_app.mount("/", StaticFiles(directory=dist, html=True), name="live")

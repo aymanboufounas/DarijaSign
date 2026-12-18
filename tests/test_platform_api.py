@@ -1,4 +1,3 @@
-import base64
 import json
 
 import cv2
@@ -8,6 +7,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
+from ai.recognition import inference
 from ai.recognition.inference import decision
 from backend import app, collection, jobs, speech
 
@@ -21,11 +21,35 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(collection, "RAW", tmp_path)
     monkeypatch.setattr(app, "MANIFESTS", tmp_path / "manifests")
     monkeypatch.setattr(jobs, "MANIFESTS", tmp_path / "manifests")
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    speech.speak.cache_clear()
+    monkeypatch.setattr(inference, "RUNS", tmp_path / "models")
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.delenv("ELEVENLABS_VOICE_ID", raising=False)
+    speech.clear_cache()
     with TestClient(app.app) as client:
         yield client
-    speech.speak.cache_clear()
+    speech.clear_cache()
+
+
+def test_live_only_api(tmp_path, monkeypatch):
+    monkeypatch.setattr(inference, "RUNS", tmp_path)
+    with TestClient(app.live_app) as client:
+        state = client.get("/api/health").json()
+        assert state["live"]["languages"] == [] and "gpu" not in state
+        for url in [
+            "/api/datasets",
+            "/api/samples",
+            "/api/jobs",
+            "/api/history",
+            "/docs",
+        ]:
+            assert client.get(url).status_code == 404
+        body = {"text": "exemple", "language": "french"}
+        assert (
+            client.post(
+                "/api/speech", json=body, headers={"Origin": "https://example.org"}
+            ).status_code
+            == 403
+        )
 
 
 def test_rejection():
@@ -56,6 +80,61 @@ def test_stream(client):
             and frame["latency_ms"] >= 0
         )
     assert client.get("/api/datasets").json()["samples"] == []
+
+
+def test_live_chain_selects_models_and_passes_arabic(monkeypatch):
+    """Exercise the transport and model wiring with in-memory test doubles only."""
+    active = {"visual": "vision_fixture", "french": "text_fixture", "version": "test"}
+    monkeypatch.setattr(app, "defaults", lambda: active)
+    classes = [
+        {"sign_id": "x", "arabic_label": "مثال", "gloss": "fixture"},
+        {"sign_id": "unknown"},
+    ]
+
+    def classifier(inputs, training):
+        assert inputs["rgb"].shape == (1, 16, 96, 96, 3) and not training
+
+        class Output:
+            def numpy(self):
+                return np.array([[0.91, 0.09]])
+
+        return Output()
+
+    def load(run):
+        if run == active["visual"]:
+            return {"kind": "cnn_lstm", "classes": classes}, classifier
+        assert run == active["french"]
+        return {"kind": "french"}, "decoder"
+
+    def translate(model, source, target, text):
+        assert (model, source, target, text) == (
+            "decoder",
+            "text_fixture",
+            "french",
+            "مثال",
+        )
+        return "fixture-output"
+
+    monkeypatch.setattr(inference, "load", load)
+    monkeypatch.setattr(inference, "tokenizers", lambda run, lang: (run, lang))
+    monkeypatch.setattr(inference, "translate", translate)
+    monkeypatch.setattr(inference, "detect", lambda frame: np.ones((87, 4)))
+    jpg = cv2.imencode(".jpg", np.zeros((72, 96, 3), np.uint8))[1].tobytes()
+    with TestClient(app.live_app) as c:
+        assert c.get("/api/health").json()["live"]["languages"] == ["french"]
+        with c.websocket_connect("/ws/live?language=french") as ws:
+            for i in range(16):
+                ws.send_bytes(jpg)
+                response = ws.receive_json()
+                if i < 15:
+                    assert response["status"] == "capturing"
+            assert response["translation"] == "fixture-output"
+            assert response["translator"] == active["french"]
+            monkeypatch.setattr(inference, "detect", lambda frame: np.zeros((87, 4)))
+            for _ in range(16):
+                ws.send_bytes(jpg)
+                response = ws.receive_json()
+            assert response["status"] == "no_sign" and "translation" not in response
 
 
 def test_consent_duplicate_annotation_and_withdrawal(client, synthetic_dataset):
@@ -104,31 +183,50 @@ def test_history_and_no_voice(client):
 def test_voice_protocol(client, monkeypatch):
     calls = []
 
-    def post(self, url, json, headers):
-        assert url == speech.ENDPOINT
-        assert json["generationConfig"]["responseModalities"] == ["AUDIO"]
-        calls.append(url)
-        request = httpx.Request("POST", url)
-        if len(calls) == 1:
-            return httpx.Response(429, headers={"Retry-After": "25"}, request=request)
-        data = {
-            "mimeType": "audio/L16;codec=pcm;rate=24000",
-            "data": base64.b64encode(bytes(160)).decode(),
+    def request(req):
+        assert (
+            str(req.url)
+            == speech.ENDPOINT + "/custom_voice?output_format=mp3_44100_128"
+        )
+        assert req.headers["xi-api-key"] == "test-only"
+        assert json.loads(req.content) == {
+            "text": "test",
+            "language_code": "fr",
+            "model_id": "eleven_flash_v2_5",
         }
+        calls.append(req.url)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "25"})
         return httpx.Response(
-            200,
-            request=request,
-            json={"candidates": [{"content": {"parts": [{"inlineData": data}]}}]},
+            200, headers={"Content-Type": "audio/mpeg"}, content=b"ID3fixture"
         )
 
-    monkeypatch.setattr(httpx.Client, "post", post)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
-    with pytest.raises(speech.HTTPException) as exc:
-        speech.speak("test", "french", "Kore")
-    assert exc.value.status_code == 429
+    factory = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kw: factory(transport=httpx.MockTransport(request), **kw),
+    )
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-only")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "custom_voice")
+    status = client.get("/api/health")
+    assert status.json()["speech"] and status.json()["voices"][0] == "Ma voix"
+    assert "test-only" not in status.text
+    payload = {"text": "test", "language": "french", "voice": "Ma voix"}
+    error = client.post("/api/speech", json=payload)
+    assert error.status_code == 429 and error.headers["Retry-After"] == "25"
     for _ in range(2):
-        assert speech.speak("test", "french", "Kore").startswith(b"RIFF")
+        response = client.post("/api/speech", json=payload)
+        assert (
+            response.content == b"ID3fixture"
+            and response.headers["content-type"] == "audio/mpeg"
+        )
     assert len(calls) == 2
+    assert (
+        client.post("/api/speech", json=dict(payload, voice="other")).status_code == 422
+    )
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    assert client.post("/api/speech", json=payload).status_code == 503
 
 
 def test_local_gpu_required(client, monkeypatch):

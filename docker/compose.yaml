@@ -1,6 +1,7 @@
 name: darijasign
 services:
   db:
+    profiles: ["database"]
     image: postgres:16-alpine
     network_mode: none
     environment:
@@ -21,13 +22,30 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    depends_on:
-      db:
-        condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
     environment:
-      - GEMINI_API_KEY
+      ELEVENLABS_API_KEY: "${ELEVENLABS_API_KEY:-}"
+      ELEVENLABS_VOICE_ID: "${ELEVENLABS_VOICE_ID:-}"
+    volumes:
+      - ../artifacts/models/studio:/app/artifacts/models/studio:ro
+  prepare:
+    profiles: ["training"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: studio
+    entrypoint: ["python", "-u", "-m", "scripts.pipeline", "prepare"]
+    volumes:
+      - ../data:/app/data
+  pipeline:
+    profiles: ["training"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: pipeline
+    network_mode: none
+    gpus: all
     volumes:
       - ../data:/app/data
       - ../artifacts:/app/artifacts

@@ -1,5 +1,45 @@
 # DarijaSign AI
 
+**Traduction en direct** est la seule page de l’application Docker. La reconnaissance de signes marocains isolés et la traduction vers la darija, le français ou l’anglais utilisent les modèles Keras locaux. La synthèse vocale ElevenLabs est facultative. La vidéo reste sur la machine.
+
+## Démarrage sur Windows avec Docker Desktop et WSL 2
+
+Depuis le dossier du dépôt, dans l’invite de commandes Windows, arrêter l’ancienne session avec Ctrl+C et mettre à jour le projet.
+
+```bat
+git pull --ff-only origin main
+if not exist .env copy .env.example .env
+notepad .env
+```
+
+Pour activer **Écouter**, créer une [clé ElevenLabs](https://elevenlabs.io/app/developers/api-keys) autorisée pour la synthèse vocale et la placer après `ELEVENLABS_API_KEY=`. Enregistrer et fermer le fichier. La clé reste sur le serveur local. Conserver `ELEVENLABS_VOICE_ID=` vide pour utiliser les voix proposées ou ajouter l’identifiant d’une voix de votre compte.
+
+### Première utilisation sans modèles
+
+```bat
+pipeline.cmd
+```
+
+La commande tente de télécharger MoSL v1 et DODa-10K et prépare les annotations dans `data\raw\live-sources`. Vérifier les licences, les signes, les références arabes et les traductions avant de confirmer. DODa-10K est réservé aux usages non commerciaux. Le format réel et l’accès aux deux sources restent à vérifier sur le portable. Le pipeline s’arrête en cas d’accès refusé ou de colonnes incompatibles.
+
+Après confirmation, la commande vérifie le calcul sur la RTX 4060 du portable, prépare les partitions, entraîne quatre modèles et lance l’application. Les vidéos et textes d’entraînement restent hors de Git. [Détails, reprise et diagnostic](docs/README.md)
+
+### Lancements suivants ou aperçu immédiat
+
+```bat
+DarijaSign.cmd
+```
+
+Le navigateur ouvre [la traduction en direct](http://127.0.0.1:3000). Avant la fin de l’entraînement, l’aperçu caméra et la lecture de texte saisi sont disponibles. Le statut **Traduction prête** réclame un modèle visuel et un traducteur pour la langue choisie. Aucun poids entraîné n’est fourni avec le code.
+
+Pour arrêter le serveur sans effacer les modèles, exécuter `docker compose -f docker\compose.yaml --profile app down`.
+
+---
+
+## Ancienne application Flask et expériences de recherche
+
+Les sections suivantes décrivent les outils historiques et leurs environnements distincts. Pour la traduction en direct, utiliser les commandes Windows ci-dessus.
+
 Application de vision par ordinateur pour étudier la reconnaissance de signes marocains, statiques et dynamiques, à partir d’une caméra ou d’une vidéo. Une glose est une étiquette de signe. Les sorties associent cette glose à une classe, à ses libellés documentés en arabe et en darija, à un intervalle vidéo et à un score de confiance.
 
 Le laboratoire, la préparation des données, l’entraînement et l’interface sont disponibles. Le site indique **Aucun modèle entraîné** tant qu’aucun modèle réel n’a été produit. Les résultats techniques sur formes synthétiques sont exclus des pages de reconnaissance et d’évaluation.

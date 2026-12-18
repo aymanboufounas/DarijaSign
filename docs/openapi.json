@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "DarijaSign Studio",
+    "title": "DarijaSign AI",
     "version": "0.1.0"
   },
   "paths": {
@@ -788,15 +788,16 @@
             "title": "Language"
           },
           "voice": {
-            "type": "string",
-            "enum": [
-              "Kore",
-              "Puck",
-              "Aoede",
-              "Charon"
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Voice",
-            "default": "Kore"
+            "title": "Voice"
           },
           "translator": {
             "anyOf": [

@@ -1,71 +1,142 @@
+import hashlib
 import json
+import logging
 import re
 from functools import lru_cache
 
 import numpy as np
 import sentencepiece as sp
 
+from ai.computer_vision.landmarks import detect
 from ai.nlp.translation import LANGUAGES, translate
 from ai.recognition.networks import STEPS, VISUAL, encode
 from ai.training.run import NAME, RUNS
 from scripts.prepare_dataset import digest
 
 
+def _metadata(run):
+    if not isinstance(run, str) or not re.fullmatch(NAME, run):
+        raise ValueError("Identifiant invalide")
+    path = RUNS / run
+    info = json.loads((path / "complete.json").read_text(encoding="utf8"))
+    file = path / info["file"]
+    if (
+        info["run"] != run
+        or info["kind"] not in (*VISUAL, *LANGUAGES)
+        or file.parent != path
+        or file.suffix != ".keras"
+        or not file.is_file()
+        or info.get("smoke")
+        or "synthetic-test" in info.get("dataset_sources", [])
+    ):
+        raise ValueError("Modèle invalide")
+    return info
+
+
 def models():
     found = []
     for path in RUNS.glob("*/complete.json"):
         try:
-            meta = json.loads(path.read_text())
-            if (
-                meta["run"] == path.parent.name
-                and (path.parent / meta["file"]).is_file()
-            ):
-                found.append(meta)
-        except (KeyError, ValueError, OSError):
+            info = _metadata(path.parent.name)
+            found.append((path.stat().st_mtime_ns, info["run"], info))
+        except (KeyError, ValueError, OSError, TypeError):
             continue
-    return found
+    return [info for _, _, info in sorted(found, reverse=True)]
 
 
-@lru_cache(maxsize=3)
-def load(run):
-    if not re.fullmatch(NAME, run):
-        raise ValueError("Identifiant invalide")
+def _revision(info):
+    folder = RUNS / info["run"]
+    names = ["complete.json", info["file"]]
+    if info["kind"] in LANGUAGES:
+        names.extend(["arabic.model", info["kind"] + ".model"])
+    return tuple(
+        (str(p), p.stat().st_mtime_ns, p.stat().st_size)
+        for p in (folder / n for n in names)
+    )
+
+
+@lru_cache(maxsize=6)
+def _load(run, revision):
+    info = _metadata(run)
     path = RUNS / run
-    if not (path / "complete.json").exists():
-        raise ValueError("Entraînement incomplet")
-    info = json.loads((path / "complete.json").read_text())
-    file = path / info["file"]
-    if (
-        file.parent != path
-        or file.suffix != ".keras"
-        or digest(file) != info["checksum"]
-    ):
-        raise ValueError("Modèle invalide")
+    if digest(path / info["file"]) != info["checksum"]:
+        raise ValueError("Empreinte du modèle invalide")
     import keras
 
-    return info, keras.models.load_model(file, compile=False)
+    model = keras.models.load_model(path / info["file"], compile=False)
+    if info["kind"] in VISUAL:
+        labels = info["classes"]
+        if (
+            len(labels) < 2
+            or len(labels) != model.output_shape[-1]
+            or not all(item.get("sign_id") and item.get("gloss") for item in labels)
+        ):
+            raise ValueError("Classes incompatibles")
+    else:
+        _, target = tokenizers(run, info["kind"])
+        if model.output_shape[-1] != len(target):
+            raise ValueError("Vocabulaire incompatible")
+    return info, model
 
 
-@lru_cache(maxsize=3)
+def load(run):
+    return _load(run, _revision(_metadata(run)))
+
+
+@lru_cache(maxsize=6)
+def _tokenizers(run, target, revision):
+    info = _metadata(run)
+    if info["kind"] != target:
+        raise ValueError("Langue incompatible")
+    result = []
+    for name in ("arabic", target):
+        path = RUNS / run / (name + ".model")
+        if "vocabularies" in info and digest(path) != info["vocabularies"][name]:
+            raise ValueError("Empreinte du vocabulaire invalide")
+        result.append(sp.SentencePieceProcessor(model_file=str(path)))
+    return result
+
+
 def tokenizers(run, target):
-    return [
-        sp.SentencePieceProcessor(model_file=str(RUNS / run / (k + ".model")))
-        for k in ("arabic", target)
-    ]
+    return _tokenizers(run, target, _revision(_metadata(run)))
+
+
+def defaults():
+    """Prefer the most recently finished usable run per role, never test-set rankings."""
+    selected = {}
+    revisions = []
+    for meta in models():
+        role = "visual" if meta["kind"] in VISUAL else meta["kind"]
+        if role in selected:
+            continue
+        try:
+            revision = _revision(meta)
+            info, _ = _load(meta["run"], revision)
+            if role == "visual" and not any(
+                row.get("arabic_label") for row in info["classes"]
+            ):
+                continue
+        except Exception as exc:  # noqa: BLE001 - isolate deserialization failures per model
+            # An incomplete export must not take down /health or hide older working runs.
+            logging.getLogger(__name__).warning(
+                "Modèle %s ignoré (%s)", meta["run"], type(exc).__name__
+            )
+            continue
+        selected[role] = meta["run"]
+        revisions.append(revision)
+    selected["version"] = hashlib.sha256(repr(revisions).encode()).hexdigest()[:16]
+    return selected
 
 
 def text_to_text(text, target, run=None):
     if target not in LANGUAGES:
         raise ValueError("Cible inconnue")
-    choices = [
-        m for m in models() if m["kind"] == target and (not run or m["run"] == run)
-    ]
-    if not choices:
+    run = run or defaults().get(target)
+    if not run:
         return {"translation": None, "translation_status": "untrained"}
-    if len(choices) > 1:
-        raise ValueError("Sélectionnez un modèle de traduction")
-    run = choices[0]["run"]
-    _, model = load(run)
+    info, model = load(run)
+    if info["kind"] != target:
+        raise ValueError("Langue incompatible")
     output = translate(model, *tokenizers(run, target), text)
     return {
         "translation": output,
@@ -94,6 +165,12 @@ def recognize(items, run, target, translator=None, translate_output=True):
         raise ValueError("Modèle visuel requis")
     if len(items) < 2 and kind != "cnn":
         return {"status": "need_frames"}
+    # RGB classifiers have no explicit background class in many sign datasets.
+    # Reject a blank scene even if the classifier would give a high score.
+    if kind in ("cnn", "cnn_lstm"):
+        indices = dict.fromkeys([len(items) // 2, len(items) - 1, 0])
+        if not any(detect(items[i][1])[33:75, 3].any() for i in indices):
+            return {"status": "no_sign"}
     windows = [items]
     if len(items) >= 2 * STEPS:
         trim = len(items) // 10

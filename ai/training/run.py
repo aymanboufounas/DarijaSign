@@ -167,7 +167,13 @@ def train(
     )
     keras.models.load_model(folder / filename, compile=False)
     meta["checksum"] = digest(folder / filename)
-    (folder / "complete.json").write_text(json.dumps(meta, ensure_ascii=False))
+    if kind in LANGUAGES:
+        meta["vocabularies"] = {
+            lang: digest(folder / (lang + ".model")) for lang in ("arabic", kind)
+        }
+    completed = folder / "complete.tmp"
+    completed.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf8")
+    completed.replace(folder / "complete.json")
 
 
 if __name__ == "__main__":

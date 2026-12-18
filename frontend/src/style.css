@@ -18,7 +18,7 @@ body {
   --teal: #39dec6;
   --tint: #11313a;
   --soft: #19263a;
-  --width: 242px;
+
   min-height: 100vh;
   background: var(--bg);
   color: var(--fg);
@@ -140,8 +140,6 @@ h3,
 .bar,
 .right,
 .logo,
-footer,
-.info,
 .stats,
 .controls,
 .status,
@@ -160,9 +158,7 @@ h2 {
   letter-spacing: -0.02em;
 }
 h2 svg,
-.symbol,
-a,
-footer svg {
+a {
   color: var(--teal);
 }
 h3 {
@@ -179,24 +175,11 @@ p,
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
-aside {
-  width: var(--width);
-  position: fixed;
-  inset: 0 auto 0 0;
-  background: var(--side);
-  border-right: 1px solid var(--border);
-  padding: 0 16px 22px;
-  display: flex;
-  flex-direction: column;
-  z-index: 3;
-  overflow-y: auto;
-}
 .logo {
-  height: 86px;
+  height: 100%;
   font-size: 21px;
   font-weight: 800;
   letter-spacing: -0.055em;
-  padding: 0 11px;
 }
 .logo svg {
   width: 34px;
@@ -207,65 +190,15 @@ aside {
   color: var(--teal);
   margin-left: 5px;
 }
-nav h3 {
-  font-size: 10.5px;
-  margin: 30px 14px 16px;
-  letter-spacing: 0.14em;
-}
-nav button {
-  width: 100%;
-  border: none;
-  padding: 14px;
-  gap: 13px;
-  background: none;
-  justify-content: start;
-  margin-bottom: 5px;
-  color: var(--muted);
-  font-size: 13.5px;
-}
-nav button[aria-current],
 button.icon[aria-pressed="true"] {
-  background: var(--tint);
   color: var(--teal);
-}
-hr {
-  border-color: var(--border);
-  margin: 22px 10px;
-}
-footer {
-  margin-top: auto;
-  padding: 20px 12px 0;
-  border-top: 1px solid var(--border);
-  gap: 13px;
-  font-size: 13px;
-}
-footer small {
-  margin-top: 3px;
-}
-footer svg.lucide {
-  width: 23px;
-  height: 23px;
-}
-main {
-  margin-left: var(--width);
+  background: var(--tint);
 }
 header {
   height: 73px;
-  padding: 0 3.5%;
+  padding: 0 max(3.5%, calc((100vw - 1230px) / 2));
   border-bottom: 1px solid var(--border);
   justify-content: space-between;
-}
-.crumb {
-  color: var(--muted);
-  font-size: 13px;
-}
-.crumb span {
-  margin: 0 10px;
-  color: var(--muted);
-}
-.crumb strong {
-  color: var(--fg);
-  font-weight: 600;
 }
 .right,
 .row,
@@ -299,26 +232,34 @@ i.ok {
   background: #2ed6ae;
   box-shadow: 0 0 0 4px #36deb317;
 }
-button.menu {
-  display: none;
-}
 .content {
-  max-width: 1410px;
+  max-width: 1320px;
   margin: auto;
   padding: clamp(26px, 3vw, 52px) 3.5%;
 }
-.subtitle {
-  margin: 7px 0 29px;
-  font-size: 14px;
+.heading,
+.heading span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
 }
-.workspace,
-.panels {
+.heading {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.heading span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.heading svg {
+  color: var(--teal);
+}
+.workspace {
   display: grid;
   grid-template-columns: minmax(0, 1.42fr) minmax(350px, 1fr);
   gap: 22px;
 }
-.card,
-.info {
+.card {
   border-radius: 19px;
   background: var(--card);
   border: 1px solid var(--border);
@@ -465,6 +406,12 @@ button.menu {
   justify-content: center;
   padding: 21px;
 }
+.controls select {
+  max-width: 44%;
+}
+.controls {
+  flex-wrap: wrap;
+}
 .controls .icon {
   background: var(--soft);
   border-color: var(--border);
@@ -520,8 +467,8 @@ em {
   flex: 1;
 }
 .tokens {
-  margin: 14px 0 24px;
-  min-height: 47px;
+  margin: 12px 0 14px;
+  min-height: 32px;
   font-size: 14px;
 }
 .tokens span {
@@ -546,20 +493,44 @@ em {
 .translation h3 {
   color: var(--teal);
 }
-.translation p {
-  font-size: 18px;
-  margin: 8px 0 32px;
-}
-.translation p.filled {
+.translation textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 110px;
+  padding: 12px 0;
   color: var(--fg);
-  font-size: 22px;
+  font-size: 20px;
+  line-height: 1.6;
+  flex: 1;
+}
+textarea::placeholder {
+  color: var(--muted);
+  font-size: 16px;
+}
+.voice {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+}
+.voice select {
+  padding-block: 5px;
+  min-height: 34px;
+}
+.availability {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--tint);
+  margin-bottom: 15px;
+  font-size: 13px;
+  color: var(--fg);
 }
 .speech {
   min-width: 0;
   flex-wrap: wrap;
 }
 .speech audio {
-  max-width: 80%;
+  width: min(85%, 320px);
   height: 35px;
 }
 .speech button {
@@ -567,12 +538,6 @@ em {
   color: var(--teal);
   font-size: 13px;
   border: 0;
-}
-svg.waves {
-  width: 30px;
-  height: 30px;
-  color: var(--teal);
-  opacity: 0.55;
 }
 .actions {
   margin-top: 22px;
@@ -587,98 +552,9 @@ svg.waves {
 .outputs small {
   margin-top: 10px;
 }
-.info {
-  gap: 16px;
-  padding: 20px 23px;
-  margin-top: 22px;
-  background: linear-gradient(100deg, var(--tint), var(--card) 68%);
-}
-.symbol {
-  display: grid;
-  place-items: center;
-  width: 43px;
-  height: 43px;
-  flex-shrink: 0;
-  border-radius: 12px;
-  background: #2cd6c217;
-}
-.info button {
-  margin-left: auto;
-  font-size: 13px;
-  background: var(--card);
-}
-.info p {
-  font-size: 13px;
-  margin-top: 3px;
-}
-.panels {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.panel,
-form,
-label,
-article {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.panel {
-  padding: 25px;
-  margin-bottom: 19px;
-}
-.fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-label {
-  color: var(--muted);
-  font-weight: 650;
-  font-size: 13px;
-  gap: 6px;
-}
-.check {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-}
-.check input {
-  min-height: 18px;
-  min-width: 18px;
-  accent-color: #27b7a7;
-}
-.wrap {
-  flex-wrap: wrap;
-}
-summary {
-  cursor: pointer;
-  color: var(--teal);
-  margin: 10px 0;
-}
-article,
-details {
-  border-top: 1px solid var(--border);
-  padding-top: 15px;
-}
-progress {
-  accent-color: var(--teal);
-  width: 100%;
-}
-td,
-th {
-  padding: 7px;
-  border: 1px solid var(--border);
-}
-@media (max-width: 1170px) {
-  .app {
-    --width: 215px;
-  }
-  aside {
-    padding-inline: 10px;
-  }
+@media (max-width: 960px) {
   .workspace {
-    grid-template-columns: 1.2fr minmax(317px, 1fr);
+    grid-template-columns: minmax(0, 1.16fr) minmax(315px, 1fr);
     gap: 14px;
   }
   .tabs button {
@@ -697,104 +573,76 @@ th {
     display: none;
   }
 }
-@media (max-width: 1040px) {
-  aside {
-    display: none;
-  }
-  aside.open {
-    display: flex;
-  }
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    background: #020b1666;
-    z-index: 2;
-  }
-  main {
-    margin: 0;
-  }
-  button.menu {
-    display: flex;
-  }
-  .crumb {
-    margin-right: auto;
-    padding-left: 10px;
-  }
-}
 @media (max-width: 790px) {
-  .workspace,
-  .panels {
+  .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
   .content {
-    padding: 24px 16px;
+    padding: 22px 14px;
   }
   header {
-    height: 60px;
+    height: 62px;
   }
-  .crumb {
+  .heading {
+    margin-bottom: 16px;
+  }
+  .heading span {
     display: none;
   }
-  .info {
-    flex-wrap: wrap;
-    padding: 17px;
+  .bar {
+    height: 66px;
   }
-  .info .symbol {
-    display: none;
+  .logo {
+    font-size: 18px;
   }
-  .info button {
-    margin: 0;
+  .logo svg {
+    width: 27px;
+    margin-right: 6px;
   }
-  .panel {
-    padding: 17px;
+  .screen {
+    height: 300px;
   }
-  .subtitle {
-    margin-bottom: 20px;
+  .controls {
+    padding: 16px;
+  }
+  .controls select {
+    max-width: 100%;
+  }
+  .screen p {
+    font-size: 11px;
+  }
+  .status {
+    font-size: 11px;
+    margin-right: 0;
+    padding-right: 5px;
+    border: 0;
   }
   .tabs button {
     font-size: 12px;
     gap: 5px;
   }
-  .bar {
-    height: 66px;
-  }
-  .screen {
-    height: 310px;
-  }
-  .controls {
-    padding: 16px;
-  }
-  .screen p {
-    font-size: 11px;
-  }
-  .fields {
-    grid-template-columns: 1fr;
-  }
-  .status {
-    font-size: 11px;
-  }
-  .panels {
-    gap: 0;
-  }
 }
-@media (max-width: 400px) {
-  .tabs button {
-    padding-inline: 6px;
+@media (max-width: 420px) {
+  .logo {
+    font-size: 16px;
   }
+  .logo b,
   .tabs svg.lucide {
     display: none;
   }
-  .controls .primary {
-    font-size: 13px;
-    padding-inline: 15px;
+  .tabs button {
+    padding-inline: 7px;
+  }
+  .screen {
+    height: 265px;
+  }
+  .stats {
+    font-size: 11px;
   }
   .results h2 {
     font-size: 15px;
   }
-  .screen {
-    height: 285px;
-  }
-  .stats {
-    font-size: 11px;
+  .voice h3 {
+    letter-spacing: 0.04em;
   }
 }

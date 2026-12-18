@@ -1,7 +1,9 @@
 """Read public Mendeley metadata and download only explicitly selected file URLs."""
 import argparse
+import errno
 import hashlib
 import json
+import shutil
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
@@ -41,7 +43,20 @@ def download(url, destination, sha256=None):
         if sha256 and digest.hexdigest() != sha256.lower():
             raise ValueError("SHA-256 ne correspond pas.")
         # Exclusive destination creation avoids replacing local data.
-        destination.hardlink_to(temporary)
+        try:
+            destination.hardlink_to(temporary)
+        except OSError as exc:
+            if exc.errno not in {errno.EPERM, errno.ENOTSUP, errno.EXDEV, errno.ENOSYS}:
+                raise
+            # Docker Desktop shared folders may lack hard links. Keep exclusive creation.
+            with temporary.open("rb") as source, destination.open("xb") as target:
+                try:
+                    shutil.copyfileobj(source, target, 1024 * 1024)
+                    target.flush()
+                except OSError:
+                    target.close()
+                    destination.unlink(missing_ok=True)
+                    raise
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

@@ -34,6 +34,9 @@ def test_attention(tmp_path, bi):
     short = model({k: v[:, :4] for k, v in x.items()}, training=False).numpy()
     assert np.allclose(out[:, :1], short[:, :1], atol=1e-5)
     assert translate(model, src, dst, "") is None
+    assert translate(model, src, dst, "انا " * 100) is None
+    data.loc[2] = ["انا " * 100, "I"]
+    assert pairs(data, src, dst, "english")[1].shape == y.shape
 
 
 def test_split_before_fitting_and_exclude_synthetic(tmp_path):
