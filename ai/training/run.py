@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from pathlib import Path
 
 import numpy as np
 from sklearn.utils.class_weight import compute_class_weight
@@ -13,6 +14,7 @@ from ai.recognition.networks import VISUAL, encode
 from ai.training.device import configure
 from models.training import label_catalog, manifest, split_protocol, verify_sources, video_path
 from scripts.prepare_dataset import digest
+from scripts.pretrained import WEIGHTS as TRANSFER_WEIGHTS, verify as verify_backbone
 from settings import ROOT
 from vision.acquisition import clip
 from vision.preprocessing import augment
@@ -51,13 +53,19 @@ def visual_data(rows, kind, labels, batch, training):
 
 
 def train(
-    run, dataset, kind, epochs=30, batch=4, rate=0.001, optimizer="adam", encoder="bi"
+    run, dataset, kind, epochs=30, batch=4, rate=0.001, optimizer="adam", encoder="bi",
+    backbone_weights=None,
 ):
     if not all(re.fullmatch(NAME, x) for x in (run, dataset)) or kind not in KINDS:
         raise ValueError("Paramètres invalides")
     path = MANIFESTS / (dataset + ".csv")
     if not path.is_file():
         raise ValueError("Manifeste absent")
+    if kind == "cnn_lstm_transfer":
+        backbone_weights = Path(backbone_weights or TRANSFER_WEIGHTS)
+        backbone_checksum = verify_backbone(backbone_weights)
+    elif backbone_weights:
+        raise ValueError("Poids de backbone réservés à cnn_lstm_transfer")
     configure()
     import keras
     import tensorflow as tf
@@ -79,6 +87,8 @@ def train(
         "optimizer": optimizer,
         "encoder": encoder,
     }
+    if kind == "cnn_lstm_transfer":
+        meta["backbone_sha256"] = backbone_checksum
     spec = folder / "spec.json"
     if (folder / "complete.json").exists() or (
         spec.exists() and json.loads(spec.read_text()) != meta
@@ -90,6 +100,7 @@ def train(
         table = manifest(path)
         if table.dataset_source.str.contains("synthetic-test").any():
             raise ValueError("Données réelles requises")
+        meta["dataset_sources"] = sorted(table.dataset_source.unique().tolist())
         meta["split_protocol"] = split_protocol(table)
         if meta["split_protocol"] == "video_stratified":
             print("Évaluation par vidéo · indépendance des signataires inconnue", flush=True)
@@ -102,7 +113,7 @@ def train(
                 compute_class_weight("balanced", classes=np.arange(len(labels)), y=y)
             )
         )
-        model = network(kind, len(labels))
+        model = network(kind, len(labels), backbone_weights=backbone_weights)
         training, validation = [
             visual_data(table[table.split == s], kind, labels, batch, s == "train")
             for s in ["train", "val"]
@@ -165,7 +176,16 @@ def train(
             cb.BackupAndRestore(str(folder / "backup"), double_checkpoint=True),
         ],
     )
-    keras.models.load_model(folder / filename, compile=False)
+    best_model = keras.models.load_model(folder / filename, compile=False)
+    if kind == "cnn_lstm_transfer":
+        from ai.recognition.calibration import validation_threshold
+
+        validation_labels = table[table.split == "val"].sign_id.map(labels).to_numpy()
+        probabilities = best_model.predict(validation, verbose=0)
+        calibration = validation_threshold(probabilities, validation_labels)
+        meta["confidence_threshold"] = calibration["threshold"]
+        meta["validation_calibration"] = calibration
+        print("Calibration sur validation uniquement :", calibration, flush=True)
     meta["checksum"] = digest(folder / filename)
     if kind in LANGUAGES:
         meta["vocabularies"] = {
@@ -186,4 +206,5 @@ if __name__ == "__main__":
     p.add_argument("--rate", type=float, default=0.001)
     p.add_argument("--optimizer", choices=["adam", "adamw"], default="adam")
     p.add_argument("--encoder", choices=["uni", "bi"], default="bi")
+    p.add_argument("--backbone-weights", type=Path)
     train(**vars(p.parse_args()))

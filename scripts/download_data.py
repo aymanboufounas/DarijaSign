@@ -26,7 +26,7 @@ class HTTPSRedirects(HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, msg, headers, newurl)
 
 
-def download(url, destination, sha256=None):
+def download(url, destination, sha256=None, *, progress=False):
     if urlsplit(url).scheme != "https":
         raise ValueError("URL HTTPS requise.")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -37,9 +37,15 @@ def download(url, destination, sha256=None):
         with opener.open(url, timeout=60) as response, NamedTemporaryFile(
                 dir=destination.parent, suffix=".part", delete=False) as file:
             temporary = Path(file.name)
+            received = 0
+            next_report = 100 * 1024 * 1024
             while block := response.read(1024 * 1024):
                 digest.update(block)
                 file.write(block)
+                received += len(block)
+                if progress and received >= next_report:
+                    print(f"Téléchargé : {received // (1024 * 1024)} Mo", flush=True)
+                    next_report += 100 * 1024 * 1024
         if sha256 and digest.hexdigest() != sha256.lower():
             raise ValueError("SHA-256 ne correspond pas.")
         # Exclusive destination creation avoids replacing local data.

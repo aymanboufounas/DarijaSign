@@ -38,6 +38,14 @@ body {
   --soft: #eaf1f8;
   color-scheme: light;
 }
+.recognition-scope {
+  border: 1px solid var(--teal);
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 0 0 18px;
+  color: var(--fg);
+}
 svg {
   flex-shrink: 0;
 }

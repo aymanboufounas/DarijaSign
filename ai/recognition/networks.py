@@ -1,10 +1,12 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 
 from ai.computer_vision.landmarks import DIM, detect, features
 from vision.acquisition import compact, resample
 
-VISUAL = ("cnn", "lstm", "bilstm", "cnn_lstm", "hybrid")
+VISUAL = ("cnn", "lstm", "bilstm", "cnn_lstm", "cnn_lstm_transfer", "hybrid")
 STEPS, SIZE = 16, 96
 
 
@@ -13,7 +15,7 @@ def encode(items, kind):
         raise ValueError("Ce modèle temporel exige une vidéo")
     frames = [items[len(items) // 2]] if kind == "cnn" else resample(items, STEPS)
     inputs = {}
-    if kind in ("cnn", "cnn_lstm", "hybrid"):
+    if kind in ("cnn", "cnn_lstm", "cnn_lstm_transfer", "hybrid"):
         rgb = np.stack(
             [cv2.cvtColor(compact(f, SIZE), cv2.COLOR_BGR2RGB) for _, f in frames]
         )
@@ -25,32 +27,47 @@ def encode(items, kind):
     return inputs
 
 
-def network(kind, classes):
+def network(kind, classes, backbone_weights=None):
     from keras import Model, Sequential
     from keras import layers as L
 
     if kind not in VISUAL or classes < 2:
         raise ValueError("Architecture ou classes invalides")
     inputs, streams = {}, []
-    if kind in ("cnn", "cnn_lstm", "hybrid"):
+    if kind in ("cnn", "cnn_lstm", "cnn_lstm_transfer", "hybrid"):
         shape = (SIZE, SIZE, 3)
         inputs["rgb"] = L.Input(shape if kind == "cnn" else (STEPS, *shape), name="rgb")
-        cnn = Sequential(
-            [
-                L.Input(shape),
-                *[
-                    layer
-                    for channels in (24, 48, 96)
-                    for layer in (
-                        L.Conv2D(channels, 3, padding="same", use_bias=False),
-                        L.BatchNormalization(),
-                        L.Activation("relu"),
-                        L.MaxPool2D(),
-                    )
-                ],
-                L.GlobalAveragePooling2D(),
-            ]
-        )
+        if kind == "cnn_lstm_transfer":
+            from keras.applications import MobileNetV2
+
+            if not backbone_weights or not Path(backbone_weights).is_file():
+                raise ValueError("Poids MobileNetV2 locaux requis pour le modèle transfer")
+            backbone = MobileNetV2(
+                input_shape=shape,
+                include_top=False,
+                pooling="avg",
+                weights=str(backbone_weights),
+            )
+            backbone.trainable = False
+            # encode() returns RGB in [0, 1]; MobileNetV2 expects [-1, 1].
+            cnn = Sequential([L.Input(shape), L.Rescaling(2.0, offset=-1.0), backbone])
+        else:
+            cnn = Sequential(
+                [
+                    L.Input(shape),
+                    *[
+                        layer
+                        for channels in (24, 48, 96)
+                        for layer in (
+                            L.Conv2D(channels, 3, padding="same", use_bias=False),
+                            L.BatchNormalization(),
+                            L.Activation("relu"),
+                            L.MaxPool2D(),
+                        )
+                    ],
+                    L.GlobalAveragePooling2D(),
+                ]
+            )
         streams.append(
             cnn(inputs["rgb"])
             if kind == "cnn"

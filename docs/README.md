@@ -31,6 +31,12 @@ Les modèles terminés sont identifiés par le manifeste et ses empreintes. Dans
 
 En cas d’erreur Docker de type GPU, vérifier le moteur WSL 2, le pilote et `nvidia-smi`. Le pipeline exige un calcul TensorFlow sur la carte avant tout entraînement. Les crédits de calcul distants sont inutilisés.
 
+### Démo expérimentale KArSL
+
+Le parcours `pipeline.cmd prepare-karsl`, `pipeline.cmd weights`, puis, après revue des droits et annotations, `pipeline.cmd train-karsl --reviewed` est détaillé dans le [guide Windows](../README.md#démo-karsl-expérimentale). Il prépare séparément cinq classes des vidéos [KArSL-502 des auteurs](https://hamzah-luqman.github.io/KArSL/) et réutilise les textes DODa déjà présents. Il ne remplace pas le corpus MSL. Le jeu KArSL décrit une langue des signes saoudienne et ne constitue pas une évaluation de la langue des signes marocaine.
+
+Le backbone MobileNetV2 est gelé et ses poids ImageNet téléchargés séparément sont vérifiés avant l’entraînement. Chaque classe comporte plusieurs enregistrements, mais seuls trois signataires sont disponibles : chaque partition en contient un seul. Le seuil du modèle est estimé avec la validation si les critères de précision et d’effectif sont satisfaits ; sinon il reste à 0,8. Cette calibration ne mesure pas le rejet de signes extérieurs aux cinq classes. `pipeline.cmd evaluate-karsl` teste le modèle terminé le plus récent sur son signataire réservé et écrit son rapport dans `artifacts/models/studio/<run>/metrics.json`. Une bonne mesure sur cette seule personne ne suffit pas à établir une performance générale.
+
 ## ElevenLabs
 
 Si Mendeley renvoie HTTP 403, ouvrir [la page officielle MoSL v1](https://data.mendeley.com/datasets/23phgyt3mt/1) dans le navigateur Windows. Télécharger l’archive complète et l’enregistrer sous `data/raw/live-sources/mosl-v1.zip`. Relancer `pipeline.cmd`. L’archive locale permet de continuer sans appeler les métadonnées Mendeley. La licence reste à vérifier sur la page officielle avant de confirmer l’entraînement. Le fichier DODa déjà préparé est conservé. Si la page officielle refuse aussi l’accès, l’acquisition MoSL reste bloquée et il faut obtenir les fichiers auprès des auteurs.

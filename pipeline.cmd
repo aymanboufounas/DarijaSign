@@ -5,6 +5,11 @@ set "compose=docker compose -f docker\compose.yaml --profile training"
 if "%~1"=="" goto all
 if /i "%~1"=="prepare" goto prepare
 if /i "%~1"=="train" goto train
+if /i "%~1"=="weights" goto weights
+if /i "%~1"=="train-transfer" goto transfer
+if /i "%~1"=="prepare-karsl" goto prepare_karsl
+if /i "%~1"=="train-karsl" goto train_karsl
+if /i "%~1"=="evaluate-karsl" goto evaluate_karsl
 echo Run pipeline.cmd prepare first. Review the licenses and annotations before running pipeline.cmd train --reviewed
 exit /b 2
 :all
@@ -29,4 +34,23 @@ exit /b %errorlevel%
 set "review="
 if /i "%~2"=="--reviewed" set "review=--reviewed"
 %compose% run --rm --no-deps --build pipeline %review%
+exit /b %errorlevel%
+:weights
+%compose% run --rm --no-deps --build --entrypoint python prepare -u -m scripts.pretrained
+exit /b %errorlevel%
+:transfer
+set "review="
+if /i "%~2"=="--reviewed" set "review=--reviewed"
+%compose% run --rm --no-deps --build pipeline %review% --visual-model cnn_lstm_transfer
+exit /b %errorlevel%
+:prepare_karsl
+%compose% run --rm --no-deps --build --entrypoint python prepare -u -m scripts.pipeline prepare --dataset-source karsl
+exit /b %errorlevel%
+:train_karsl
+set "review="
+if /i "%~2"=="--reviewed" set "review=--reviewed"
+%compose% run --rm --no-deps --build pipeline %review% --visual-model cnn_lstm_transfer --dataset-source karsl
+exit /b %errorlevel%
+:evaluate_karsl
+%compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.evaluate_karsl
 exit /b %errorlevel%

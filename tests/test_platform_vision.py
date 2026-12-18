@@ -38,7 +38,7 @@ def test_light(offset):
     assert np.array_equal(split_merge(image) > 0, image > 100)
 
 
-@pytest.mark.parametrize("kind", VISUAL)
+@pytest.mark.parametrize("kind", [kind for kind in VISUAL if kind != "cnn_lstm_transfer"])
 def test_visual_shapes(kind):
     model = network(kind, 3)
     data = {
@@ -49,6 +49,29 @@ def test_visual_shapes(kind):
         data["rgb"] = data["rgb"][:, 0]
     result = model({i.name: data[i.name] for i in model.inputs}, training=False).numpy()
     assert result.shape == (1, 3) and np.isclose(result.sum(), 1)
+
+
+def test_transfer_backbone_weights_and_roundtrip(tmp_path):
+    import keras
+
+    backbone = keras.applications.MobileNetV2(
+        input_shape=(SIZE, SIZE, 3), include_top=False, pooling="avg", weights=None
+    )
+    weights = tmp_path / "fixture.weights.h5"
+    backbone.save_weights(weights)
+    with pytest.raises(ValueError, match="Poids MobileNetV2"):
+        network("cnn_lstm_transfer", 3)
+    model = network("cnn_lstm_transfer", 3, weights)
+    frame_model = next(layer.layer for layer in model.layers if isinstance(layer, keras.layers.TimeDistributed))
+    loaded_backbone = frame_model.layers[-1]
+    assert not loaded_backbone.trainable
+    assert np.array_equal(backbone.weights[0].numpy(), loaded_backbone.weights[0].numpy())
+    inputs = {"rgb": np.zeros((1, STEPS, SIZE, SIZE, 3), np.float32)}
+    before = model(inputs, training=False).numpy()
+    model.save(tmp_path / "transfer.keras")
+    restored = keras.models.load_model(tmp_path / "transfer.keras", compile=False)
+    after = restored(inputs, training=False).numpy()
+    assert before.shape == (1, 3) and np.allclose(before, after, atol=1e-5)
 
 
 @pytest.mark.parametrize("kind", ["unet", "deeplabv3plus"])

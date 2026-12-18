@@ -101,11 +101,17 @@ def health():
 @live_app.get("/api/health")
 def live_health():
     active = defaults()
+    scope = None
+    if active.get("visual"):
+        info = next((item for item in models() if item["run"] == active["visual"]), {})
+        if "KArSL-502-Arabic-not-Moroccan" in info.get("dataset_sources", []):
+            scope = "Démo KArSL : langue des signes arabe, non marocaine."
     return {
         "status": "ok",
         "live": {
             "version": active["version"],
             "recognition": "visual" in active,
+            "recognition_scope": scope,
             "languages": [
                 lang for lang in LANGUAGES if lang in active and "visual" in active
             ],

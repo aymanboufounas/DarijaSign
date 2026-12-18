@@ -82,6 +82,14 @@ def test_stream(client):
     assert client.get("/api/datasets").json()["samples"] == []
 
 
+def test_karsl_scope_is_visible(monkeypatch):
+    monkeypatch.setattr(app, "defaults", lambda: {"visual": "demo", "version": "v1"})
+    monkeypatch.setattr(app, "models", lambda: [{"run": "demo", "dataset_sources": ["KArSL-502-Arabic-not-Moroccan"]}])
+    with TestClient(app.live_app) as client:
+        scope = client.get("/api/health").json()["live"]["recognition_scope"]
+    assert "non marocaine" in scope
+
+
 def test_live_chain_selects_models_and_passes_arabic(monkeypatch):
     """Exercise the transport and model wiring with in-memory test doubles only."""
     active = {"visual": "vision_fixture", "french": "text_fixture", "version": "test"}

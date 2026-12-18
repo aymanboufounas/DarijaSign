@@ -9,7 +9,7 @@ export type Lang = keyof typeof languages;
 export type Health = {
   speech: boolean;
   voices: string[];
-  live: { recognition: boolean; languages: Lang[]; version: string } | null;
+  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null } | null;
 };
 export type Prefs = {
   language: Lang;

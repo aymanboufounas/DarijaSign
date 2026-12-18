@@ -36,6 +36,27 @@ Le navigateur ouvre [la traduction en direct](http://127.0.0.1:3000). Avant la f
 
 Pour arrêter le serveur sans effacer les modèles, exécuter `docker compose -f docker\compose.yaml --profile app down`.
 
+### Démo KArSL expérimentale
+
+La démo facultative utilise les vidéos de [KArSL-502](https://hamzah-luqman.github.io/KArSL/), une langue des signes arabe saoudienne, **pas la langue des signes marocaine**. Elle reconnaît uniquement cinq signes isolés : يبني، يكسر، يمشي، يحب، يكره. Le corpus précédent et ses modèles restent conservés. Les trois personnes du jeu sont séparées : une pour l’entraînement, une pour la validation et une pour le test. Ce petit nombre limite la généralisation.
+
+Après `git pull --ff-only origin main`, et si la préparation DODa a déjà réussi :
+
+```bat
+pipeline.cmd prepare-karsl
+pipeline.cmd weights
+```
+
+Le téléchargement KArSL représente environ 3,1 Go, sans compter les fichiers extraits et les images Docker. Prévoir environ 10 Go disponibles. Les fichiers se trouvent dans `data\raw\karsl-demo`. Contrôler les signes et les droits d’utilisation du jeu de données auprès de ses auteurs avant de confirmer. DODa est réservé aux usages non commerciaux. Après ces vérifications :
+
+```bat
+pipeline.cmd train-karsl --reviewed
+pipeline.cmd evaluate-karsl
+DarijaSign.cmd
+```
+
+Le nouveau modèle MobileNetV2–LSTM est entraîné localement sur la RTX 4060. La commande d’évaluation mesure les prédictions et refus sur le signataire de test ; elle ne garantit pas les performances sur d’autres personnes ou signes. Le seuil de confiance est choisi sur la validation lorsqu’il y a assez d’exemples corrects ; le jeu de validation ne permet pas de garantir le rejet des signes inconnus. Charger une **vidéo** de l’un des cinq signes : une image fixe ne permet pas de tester ce modèle temporel. L’interface indique quand le modèle KArSL est actif. La qualité des traductions produites par les modèles de texte doit aussi être vérifiée.
+
 ---
 
 ## Ancienne application Flask et expériences de recherche

@@ -167,12 +167,13 @@ def recognize(items, run, target, translator=None, translate_output=True):
         return {"status": "need_frames"}
     # RGB classifiers have no explicit background class in many sign datasets.
     # Reject a blank scene even if the classifier would give a high score.
-    if kind in ("cnn", "cnn_lstm"):
+    if kind in ("cnn", "cnn_lstm", "cnn_lstm_transfer"):
         indices = dict.fromkeys([len(items) // 2, len(items) - 1, 0])
         if not any(detect(items[i][1])[33:75, 3].any() for i in indices):
             return {"status": "no_sign"}
     windows = [items]
-    if len(items) >= 2 * STEPS:
+    # Transfer-model calibration uses the same complete clip as its prediction.
+    if kind != "cnn_lstm_transfer" and len(items) >= 2 * STEPS:
         trim = len(items) // 10
         windows.extend([items[trim:], items[:-trim]])
     scores = []
@@ -183,7 +184,10 @@ def recognize(items, run, target, translator=None, translate_output=True):
         scores.append(
             model({k: x[None] for k, x in inputs.items()}, training=False).numpy()[0]
         )
-    result = decision(np.mean(scores, axis=0), meta["classes"])
+    threshold = meta.get("confidence_threshold", 0.8)
+    if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
+        raise ValueError("Seuil de confiance invalide")
+    result = decision(np.mean(scores, axis=0), meta["classes"], threshold)
     if translate_output and result.get("arabic_label"):
         result.update(text_to_text(result["arabic_label"], target, translator))
     return dict(result, window_ms=round(1000 * (items[-1][0] - items[0][0])), run=run)
