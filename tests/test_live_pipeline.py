@@ -58,6 +58,7 @@ def test_local_mosl_after_forbidden_preserves_doda(tmp_path, monkeypatch):
 
     def forbidden(key):
         from urllib.error import HTTPError
+
         raise HTTPError("https://data.mendeley.com", 403, "Forbidden", {}, None)
 
     monkeypatch.setattr(live_sources, "source_info", forbidden)
@@ -65,7 +66,9 @@ def test_local_mosl_after_forbidden_preserves_doda(tmp_path, monkeypatch):
         live_sources.acquire(root)
     with ZipFile(root / "mosl-v1.zip", "w") as archive:
         archive.writestr("sample.mp4", b"fixture")
-        archive.writestr("labels.csv", "file,signer,ar,en\nsample.mp4,01,مثال,example\n")
+        archive.writestr(
+            "labels.csv", "file,signer,ar,en\nsample.mp4,01,مثال,example\n"
+        )
     live_sources.acquire(root)
     assert (root / "aligned.csv").read_bytes() == saved
     assert len(pipeline.read(root / "annotations.csv")) == 1
@@ -94,6 +97,23 @@ def test_extract_and_match(tmp_path):
     (folder / "test.avi").write_bytes(b"duplicate name")
     with pytest.raises(ValueError, match="ambiguë"):
         live_sources.signs(folder, raw=tmp_path)
+
+
+def test_msl_metadata_layout(tmp_path):
+    folder = tmp_path / live_sources.MSL
+    video = folder / "videos" / "sign one.mp4"
+    video.parent.mkdir(parents=True)
+    video.write_bytes(b"fixture")
+    table = folder / "metadata.csv"
+    table.write_text(
+        "video_name;sign_label;sign_label_en;signer_id;file_path\n"
+        "sign one;مرحبا;hello;signer_1;/content/drive/sign one.mp4\n",
+        encoding="utf8",
+    )
+    rows = live_sources.signs(folder, raw=tmp_path)
+    assert rows.video_path.tolist() == ["85hhbtykrp-v1/videos/sign one.mp4"]
+    assert rows.arabic_label.tolist() == ["مرحبا"]
+    assert rows.darija_label.tolist() == ["مرحبا"]
 
 
 def test_archive_path(tmp_path):

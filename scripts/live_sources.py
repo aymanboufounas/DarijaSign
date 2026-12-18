@@ -19,8 +19,10 @@ from scripts.prepare_dataset import digest
 from vision.acquisition import VIDEO_EXTENSIONS
 
 MOSL = "23phgyt3mt-v1"
+MSL = "85hhbtykrp-v1"
 DODA = "DODa-10K"
 TABLES = {".csv", ".json", ".jsonl", ".parquet", ".xlsx"}
+DATA_FILES = TABLES | VIDEO_EXTENSIONS | {".zip", ".npy", ".npz"}
 
 
 def source_info(key):
@@ -60,9 +62,7 @@ def unpack(archive, folder):
                 for entry in source.infolist():
                     path = Path(entry.filename.replace("\\", "/"))
                     ext = path.suffix.lower()
-                    if entry.is_dir() or ext not in TABLES | VIDEO_EXTENSIONS | {
-                        ".zip"
-                    }:
+                    if entry.is_dir() or ext not in DATA_FILES:
                         continue
                     if path.is_absolute() or ".." in path.parts or ":" in str(path):
                         raise ValueError("Chemin d’archive invalide")
@@ -147,6 +147,7 @@ def signs(folder, raw=RAW):
                     "video",
                     "file",
                     "video_id",
+                    "file_path",
                 ),
                 "signer_id": (
                     "signer_id",
@@ -169,6 +170,7 @@ def signs(folder, raw=RAW):
                     "arabic",
                     "sign_arabic",
                     "ar",
+                    "sign_label",
                 ),
                 "gloss": (
                     "gloss",
@@ -181,6 +183,7 @@ def signs(folder, raw=RAW):
                     "english",
                     "sign_english",
                     "en",
+                    "sign_label_en",
                 ),
             },
         )
@@ -206,7 +209,11 @@ def signs(folder, raw=RAW):
         return matches[0].relative_to(raw).as_posix()
 
     data["video_path"] = data.video_path.map(resolve)
-    return data.assign(dataset_source=MOSL, darija_label="", kind="isolated")
+    return data.assign(
+        dataset_source=folder.name if folder.name == MSL else MOSL,
+        darija_label=data.arabic_label,
+        kind="isolated",
+    )
 
 
 def sentences(paths):
@@ -266,6 +273,14 @@ def sentences(paths):
 
 
 def fetch_signs(root, info):
+    archive_path = root / "MSL-DataSet.zip"
+    if archive_path.is_file():
+        folder = root / MSL
+        if not folder.is_dir():
+            print("MSL · extraction de MSL-DataSet.zip", flush=True)
+            unpack(archive_path, folder)
+        return signs(folder, root.parent)
+
     folder = root / MOSL
     if folder.is_dir():
         return signs(folder, root.parent)
@@ -326,19 +341,26 @@ def fetch_sentences(root, info):
 def acquire(root):
     root.mkdir(parents=True, exist_ok=True)
     errors = []
+    sign_key = MSL if (root / "MSL-DataSet.zip").is_file() else MOSL
     for key, fetch, name in [
-        (MOSL, fetch_signs, "annotations"),
+        (sign_key, fetch_signs, "annotations"),
         (DODA, fetch_sentences, "aligned"),
     ]:
         try:
             if (root / (name + ".csv")).exists():
                 continue
-            local_mosl = key == MOSL and (root / "mosl-v1.zip").is_file()
+            local_mosl = key in {MOSL, MSL} and (
+                (root / "mosl-v1.zip").is_file() or (root / "MSL-DataSet.zip").is_file()
+            )
             if local_mosl:
                 # The operator still reviews the published licence and annotations
                 # before training. Do not claim an online licence audit succeeded.
                 info = {
-                    "source": "https://data.mendeley.com/datasets/23phgyt3mt/1",
+                    "source": (
+                        "https://data.mendeley.com/datasets/85hhbtykrp/1"
+                        if key == MSL
+                        else "https://data.mendeley.com/datasets/23phgyt3mt/1"
+                    ),
                     "acquisition": "local archive supplied by operator",
                     "sha256": digest(root / "mosl-v1.zip"),
                     "license_review_required": True,
