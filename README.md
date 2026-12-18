@@ -22,6 +22,8 @@ pipeline.cmd
 
 La commande tente de télécharger MoSL v1 et DODa-10K et prépare les annotations dans `data\raw\live-sources`. Vérifier les licences, les signes, les références arabes et les traductions avant de confirmer. DODa-10K est réservé aux usages non commerciaux. Le format réel et l’accès aux deux sources restent à vérifier sur le portable. Le pipeline s’arrête en cas d’accès refusé ou de colonnes incompatibles.
 
+Une archive locale `data\raw\live-sources\MSL-DataSet.zip` est aussi prise en charge. Son `metadata.csv` peut utiliser les colonnes `video_ID,video_path,annotation_path,keypoint_path,text`. Sans identités de signataires, les partitions sont faites par vidéo et cette limite figure dans les résultats. Après une erreur d’import, mettre à jour le code puis relancer `pipeline.cmd prepare` pour réutiliser les données déjà présentes. [Format MSL et reprise](docs/README.md#archive-msl-et-reprise-après-erreur-de-métadonnées)
+
 Après confirmation, la commande vérifie le calcul sur la RTX 4060 du portable, prépare les partitions, entraîne quatre modèles et lance l’application. Les vidéos et textes d’entraînement restent hors de Git. [Détails, reprise et diagnostic](docs/README.md)
 
 ### Lancements suivants ou aperçu immédiat

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pandas as pd
 
-from models.training import manifest, video_path
+from models.training import manifest, split_protocol, video_path
 from scripts.prepare_dataset import REQUIRED, prepare
 from settings import ROOT
 
@@ -39,8 +39,13 @@ def build(path, name, limit=100, ratios=(0.7, 0.15, 0.15), raw=RAW, output=MANIF
     if "kind" in data:
         data = data[data.kind == "isolated"].copy()
     data = data.apply(lambda col: col.str.strip())
-    if data.empty or data.signer_id.eq("").any():
-        raise ValueError("Signataires pseudonymisés requis")
+    protocol = split_protocol(data)
+    if protocol == "video_stratified":
+        print(
+            "Identités absentes · partition stratifiée par vidéo. "
+            "L’évaluation peut partager les mêmes personnes entre partitions.",
+            flush=True,
+        )
     data["sign_id"] = data.sign_id.str.normalize("NFKC")
     for sidecar in data.get("landmark_path", []):
         if sidecar.endswith(".npy"):
@@ -80,8 +85,24 @@ def build(path, name, limit=100, ratios=(0.7, 0.15, 0.15), raw=RAW, output=MANIF
 def split_groups(df, ratios):
     if len(ratios) != 3 or not np.isclose(sum(ratios), 1) or min(ratios) <= 0:
         raise ValueError("Trois fractions positives de somme 1 requises")
-    groups = df.signer_id.unique()
     rng = np.random.default_rng(42)
+    if split_protocol(df) == "video_stratified":
+        split = pd.Series("", index=df.index)
+        for _, rows in df.groupby("sign_id"):
+            if len(rows) < 3:
+                raise ValueError("Trois vidéos par classe requises pour les partitions")
+            desired = len(rows) * np.asarray(ratios)
+            sizes = np.maximum(1, np.floor(desired).astype(int))
+            while sizes.sum() > len(rows):
+                eligible = np.where(sizes > 1, sizes - desired, -np.inf)
+                sizes[eligible.argmax()] -= 1
+            while sizes.sum() < len(rows):
+                sizes[(desired - sizes).argmax()] += 1
+            parts = np.split(rng.permutation(rows.index), np.cumsum(sizes)[:2])
+            for name, indices in zip(("train", "val", "test"), parts):
+                split.loc[indices] = name
+        return df.assign(split=split)
+    groups = df.signer_id.unique()
     best = None
     for _ in range(1500):
         parts = rng.choice(["train", "val", "test"], len(groups), p=ratios)

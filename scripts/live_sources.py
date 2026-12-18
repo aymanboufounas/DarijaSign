@@ -115,17 +115,21 @@ def _table(path):
     return df.fillna("").astype(str).rename(columns=_column)
 
 
-def _select(df, fields):
+def _select(df, fields, optional=()):
     columns = {}
     for name, aliases in fields.items():
         key = next((_column(alias) for alias in aliases if _column(alias) in df), None)
         if key is None:
+            if name in optional:
+                columns[name] = pd.Series("", index=df.index, dtype=str)
+                continue
             return None
         columns[name] = df[key].str.strip()
     return pd.DataFrame(columns)
 
 
 def signs(folder, raw=RAW):
+    is_msl = folder.name == MSL
     videos = {}
     for path in folder.rglob("*"):
         if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS:
@@ -171,6 +175,7 @@ def signs(folder, raw=RAW):
                     "sign_arabic",
                     "ar",
                     "sign_label",
+                    *(("text",) if is_msl else ()),
                 ),
                 "gloss": (
                     "gloss",
@@ -186,20 +191,36 @@ def signs(folder, raw=RAW):
                     "sign_label_en",
                 ),
             },
+            optional=("signer_id", "gloss") if is_msl else (),
         )
         if rows is None:
             continue
         rows["sign_id"] = (
             frame["signid"].str.strip() if "signid" in frame else rows.arabic_label
         )
+        if is_msl:
+            # A gloss is a class label and can use the supplied Arabic text.
+            # Do not manufacture an English translation or a signer identity.
+            rows["gloss"] = rows.gloss.where(rows.gloss.ne(""), rows.arabic_label)
         tables.append(rows)
     if not tables:
         raise ValueError(
+            "MSL · colonnes video_path et text (libellé arabe) introuvables"
+            if is_msl else
             "MoSL · aucune table reliant vidéo, signataire et libellés arabe et anglais"
         )
     data = pd.concat(tables, ignore_index=True).drop_duplicates()
-    if data.eq("").any().any() or not data.arabic_label.str.contains("[ء-ي]").all():
+    required = ["video_path", "sign_id", "gloss", "arabic_label"]
+    if not is_msl:
+        required.append("signer_id")
+    if data.empty or data[required].eq("").any().any() or not data.arabic_label.str.contains("[ء-ي]").all():
         raise ValueError("MoSL · annotations incomplètes")
+    if is_msl and data.signer_id.eq("").all():
+        print(
+            "MSL · identités des signataires absentes. Partition par vidéo uniquement, "
+            "sans mesure de généralisation à de nouvelles personnes.",
+            flush=True,
+        )
 
     def resolve(name):
         name = name.replace("\\", "/").removeprefix("./")
@@ -211,7 +232,7 @@ def signs(folder, raw=RAW):
     data["video_path"] = data.video_path.map(resolve)
     return data.assign(
         dataset_source=folder.name if folder.name == MSL else MOSL,
-        darija_label=data.arabic_label,
+        darija_label="" if is_msl else data.arabic_label,
         kind="isolated",
     )
 
@@ -362,7 +383,7 @@ def acquire(root):
                         else "https://data.mendeley.com/datasets/23phgyt3mt/1"
                     ),
                     "acquisition": "local archive supplied by operator",
-                    "sha256": digest(root / "mosl-v1.zip"),
+                    "sha256": digest(root / ("MSL-DataSet.zip" if key == MSL else "mosl-v1.zip")),
                     "license_review_required": True,
                 }
                 print("MoSL · archive locale détectée, licence à vérifier", flush=True)

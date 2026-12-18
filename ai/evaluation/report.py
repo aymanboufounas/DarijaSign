@@ -11,7 +11,7 @@ from sklearn.metrics import classification_report, confusion_matrix
 from ai.nlp.translation import LANGUAGES, aligned, translate
 from ai.recognition.inference import load, recognize, tokenizers
 from ai.training.run import MANIFESTS, RAW, RUNS
-from models.training import manifest, verify_sources, video_path
+from models.training import manifest, split_protocol, verify_sources, video_path
 from scripts.prepare_dataset import digest
 from vision.acquisition import clip
 
@@ -74,7 +74,8 @@ def evaluate(run):
             "matrix": confusion_matrix(expected, actual, labels=labels).tolist(),
             "labels": labels,
             "mean_window_ms": float(np.mean(windows)),
-            "signers": test.signer_id.nunique(),
+            "signers": test.loc[test.signer_id.ne(""), "signer_id"].nunique(),
+            "split_protocol": split_protocol(table),
         }
     metrics.update(
         run=run,

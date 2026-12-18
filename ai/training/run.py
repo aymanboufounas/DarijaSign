@@ -11,7 +11,7 @@ from ai.nlp.translation import LANGUAGES, aligned, pairs, seq2seq, vocabulary
 from ai.preprocessing.corpus import MANIFESTS, RAW
 from ai.recognition.networks import VISUAL, encode
 from ai.training.device import configure
-from models.training import label_catalog, manifest, verify_sources, video_path
+from models.training import label_catalog, manifest, split_protocol, verify_sources, video_path
 from scripts.prepare_dataset import digest
 from settings import ROOT
 from vision.acquisition import clip
@@ -88,11 +88,11 @@ def train(
     weights = None
     if kind in VISUAL:
         table = manifest(path)
-        if (
-            table.signer_id.eq("").any()
-            or table.dataset_source.str.contains("synthetic-test").any()
-        ):
-            raise ValueError("Signataires et données réelles requis")
+        if table.dataset_source.str.contains("synthetic-test").any():
+            raise ValueError("Données réelles requises")
+        meta["split_protocol"] = split_protocol(table)
+        if meta["split_protocol"] == "video_stratified":
+            print("Évaluation par vidéo · indépendance des signataires inconnue", flush=True)
         verify_sources(table, RAW)
         meta["classes"] = label_catalog(table)
         labels = {row["sign_id"]: i for i, row in enumerate(meta["classes"])}

@@ -19,6 +19,18 @@ CLASSICAL = {"svm", "knn", "forest"}
 KINDS = sorted(CLASSICAL | {"cnn_bilstm", "cnn", "motion_gru"})
 
 
+def split_protocol(table):
+    """Describe the available identity evidence without inventing signers."""
+    if table.empty:
+        raise ValueError("Corpus vidéo vide")
+    unknown = table.signer_id.eq("")
+    if unknown.all():
+        return "video_stratified"
+    if unknown.any():
+        raise ValueError("Identifiants de signataires partiellement manquants")
+    return "signer_independent"
+
+
 def manifest(path):
     table = pd.read_csv(path, keep_default_na=False, dtype=str)
     required = {*LABELS, "video_path", "split", "signer_id", "sha256"}

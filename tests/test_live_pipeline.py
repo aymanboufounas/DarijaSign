@@ -113,7 +113,84 @@ def test_msl_metadata_layout(tmp_path):
     rows = live_sources.signs(folder, raw=tmp_path)
     assert rows.video_path.tolist() == ["85hhbtykrp-v1/videos/sign one.mp4"]
     assert rows.arabic_label.tolist() == ["مرحبا"]
-    assert rows.darija_label.tolist() == ["مرحبا"]
+    assert rows.darija_label.tolist() == [""]
+
+
+def test_msl_exported_metadata_and_local_archive(tmp_path, monkeypatch):
+    root = tmp_path / "raw" / "live-sources"
+    root.mkdir(parents=True)
+    aligned = b"previously downloaded DODa\n"
+    (root / "aligned.csv").write_bytes(aligned)
+    archive = root / "MSL-DataSet.zip"
+    with ZipFile(archive, "w") as z:
+        z.writestr(
+            "MSL-DataSet/metadata.csv",
+            "\ufeffvideo_ID,video_path,annotation_path,keypoint_path,text\n"
+            "v1,MSL-DataSet\\videos\\v1.mp4,MSL-DataSet\\annotations\\v1.txt,MSL-DataSet\\keypoints\\v1.npy,رضيع\n"
+            "v10,MSL-DataSet\\videos\\v10.mp4,MSL-DataSet\\annotations\\v10.txt,MSL-DataSet\\keypoints\\v10.npy,بقرة\n"
+            "v11,MSL-DataSet\\videos\\v11.mp4,MSL-DataSet\\annotations\\v11.txt,MSL-DataSet\\keypoints\\v11.npy,بقرة\n",
+        )
+        for video in ("v1", "v10", "v11"):
+            z.writestr(f"MSL-DataSet/videos/{video}.mp4", video.encode())
+            z.writestr(f"MSL-DataSet/keypoints/{video}.npy", b"unused-schema")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Local MSL and cached DODa must not trigger network requests")
+
+    monkeypatch.setattr(live_sources, "source_info", unexpected)
+    monkeypatch.setattr(live_sources, "download", unexpected)
+    live_sources.acquire(root)
+    rows = pipeline.read(root / "annotations.csv")
+    assert rows.arabic_label.tolist() == ["رضيع", "بقرة", "بقرة"]
+    assert rows.sign_id.tolist() == rows.gloss.tolist() == rows.arabic_label.tolist()
+    assert rows.signer_id.eq("").all() and rows.darija_label.eq("").all()
+    assert rows.dataset_source.eq(live_sources.MSL).all()
+    assert all((root.parent / name).is_file() for name in rows.video_path)
+    assert "reviewed" not in rows and "rights_confirmed" not in rows
+    info = json.loads((root / (live_sources.MSL + ".metadata.json")).read_text())
+    assert info["sha256"] == live_sources.digest(archive)
+    assert info["license_review_required"]
+    before = (root / "annotations.csv").read_bytes()
+    live_sources.acquire(root)
+    assert (root / "annotations.csv").read_bytes() == before
+    assert (root / "aligned.csv").read_bytes() == aligned
+
+
+@pytest.mark.parametrize("text", ["", "baby"])
+def test_msl_missing_arabic_label(tmp_path, text):
+    folder = tmp_path / live_sources.MSL
+    folder.mkdir()
+    (folder / "v1.mp4").write_bytes(b"fixture")
+    (folder / "metadata.csv").write_text(
+        f"video_ID,video_path,annotation_path,keypoint_path,text\nv1,v1.mp4,v1.txt,v1.npy,{text}\n"
+    )
+    with pytest.raises(ValueError, match="annotations incomplètes"):
+        live_sources.signs(folder, raw=tmp_path)
+
+
+@pytest.mark.parametrize("ratios", [(0.7, 0.15, 0.15), (0.5, 0.25, 0.25)])
+def test_unknown_signers_use_video_partitions(synthetic_dataset, tmp_path, ratios):
+    from ai.preprocessing.corpus import build
+    from models.training import manifest, split_protocol
+
+    source, raw = synthetic_dataset
+    rows = pipeline.read(source)
+    rows["signer_id"] = ""
+    rows["reviewed"] = rows["rights_confirmed"] = "true"
+    rows.to_csv(source, index=False)
+    output = tmp_path / "manifests"
+    built = build(source, "unknown", raw=raw, output=output, ratios=ratios)
+    assert len(built) == 14 and built.signer_id.eq("").all()
+    assert split_protocol(manifest(output / "unknown.csv")) == "video_stratified"
+    assert set(built.split) == {"train", "val", "test"}
+    assert built.groupby("split").sign_id.nunique().eq(2).all()
+    assert built.sha256.nunique() == len(built)
+    issues = pipeline.read(output / "unknown_issues.csv")
+    assert "no_signer_metadata_evaluation_not_signer_independent" in set(issues.issue)
+    rows.loc[0, "signer_id"] = "documented-person"
+    rows.to_csv(source, index=False)
+    with pytest.raises(ValueError, match="partiellement"):
+        build(source, "partial", raw=raw, output=output)
 
 
 def test_archive_path(tmp_path):
