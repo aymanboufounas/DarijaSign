@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Moon, Sun, ShieldCheck } from "lucide-react";
 import "@fontsource-variable/manrope";
@@ -17,7 +17,7 @@ function preferences(): Prefs {
     language:
       saved.language && Object.hasOwn(languages, saved.language)
         ? saved.language
-        : "darija",
+        : "english",
     voice: saved.voice || "",
     overlay: saved.overlay === true,
     camera: saved.camera || "",
@@ -37,15 +37,20 @@ function App() {
     update(next);
     localStorage.prefs = JSON.stringify(next);
   }
+  useEffect(() => {
+    if (health.live?.source_language === "english" && prefs.language !== "english") {
+      set({ language: "english" });
+    }
+  }, [health.live?.source_language]);
   const state = error
-    ? "Hors ligne"
+    ? "Offline"
     : !health.live
-      ? "Connexion…"
+      ? "Connecting…"
       : health.live.languages.includes(prefs.language)
-        ? "Traduction prête"
+        ? "Ready"
         : health.live.recognition
-          ? "Reconnaissance seule"
-          : "Aperçu caméra";
+          ? "Recognition only"
+          : "Camera preview";
   return (
     <div className={"app " + (dark ? "" : "light")}>
       <header>
@@ -60,16 +65,16 @@ function App() {
           >
             <path d="M5 19v7m8-15v21m8-27v32m8-26v21m8-14v7" />
           </svg>
-          DarijaSign <b>AI</b>
+          Hand2Ear <b>AI</b>
         </div>
         <div className="right">
           <div className="status" role="status">
-            <i className={state === "Traduction prête" ? "ok" : ""} />
+            <i className={state === "Ready" ? "ok" : ""} />
             {state}
           </div>
           <button
             className="icon"
-            aria-label="Changer de thème"
+            aria-label="Change theme"
             onClick={() => {
               theme(!dark);
               localStorage.theme = dark ? "light" : "dark";
@@ -81,12 +86,12 @@ function App() {
       </header>
       <main className="content">
         <div className="heading">
-          <h1>Traduction en direct</h1>
+          <h1>Live sign recognition</h1>
           <span>
-            <ShieldCheck /> Vidéo traitée localement
+            <ShieldCheck /> Video processed locally
           </span>
         </div>
-        {error && <p role="alert">Connexion au serveur local interrompue.</p>}
+        {error && <p role="alert">Connection to the local server was interrupted.</p>}
         {health.live?.recognition_scope && (
           <p className="recognition-scope" role="status">{health.live.recognition_scope}</p>
         )}

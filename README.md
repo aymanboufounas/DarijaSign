@@ -1,4 +1,40 @@
-# DarijaSign AI
+# Hand2Ear · ASL English demo
+
+La première version reconnaît cinq signes isolés de langue des signes américaine (ASL) et affiche un mot en anglais : **hello, thank you, yes, no, help**. Elle fonctionne avec une vidéo ou une caméra et propose la synthèse vocale anglaise du navigateur si elle est disponible. Les signes et l’anglais sont deux langues différentes : cette démonstration ne reconnaît pas les phrases signées continues. La traduction automatique de l’anglais vers l’arabe avec un modèle NLP sera une étape distincte et n’est pas encore implémentée.
+
+## 1. Réinitialiser l’ancien environnement sur Windows
+
+Dans CMD, depuis le dépôt mis à jour, lancez :
+
+```bat
+git pull --ff-only origin main
+cleanup.cmd
+```
+
+**Cette commande supprime définitivement** les fichiers des dossiers `data` et `artifacts` (données, entraînements et modèles), les environnements du projet, les fichiers `.env` avec leurs clés, les dépendances Node, ainsi que les conteneurs, images locales et volume de base de données du projet Docker `darijasign`. Démarrez Docker Desktop avant de l’exécuter. Le code, Git, `.env.example` et les fichiers `.gitkeep` restent en place. Les autres projets Docker et le cache de compilation Docker partagé ne sont pas supprimés.
+
+## 2. Préparer et entraîner la démo ASL
+
+Cette version sélectionne les cinq signes dans [ASL Citizen de Microsoft Research](https://www.microsoft.com/en-us/research/project/asl-citizen/), sans télécharger l’archive complète de 42,8 Go. L’échantillon représente environ 82 MiB de vidéos avant les contrôles. Les images Docker, dépendances, poids et modèles nécessitent de l’espace supplémentaire. Les partitions officielles séparent les participants d’entraînement, de validation et de test.
+
+La [licence ASL Citizen](https://www.microsoft.com/en-us/research/project/asl-citizen/dataset-license/) permet uniquement la recherche non commerciale et interdit la redistribution des données. Après l’avoir lue et acceptée, exécuter chaque commande depuis CMD à la racine du dépôt :
+
+```bat
+pipeline.cmd prepare-asl --accept-research-license
+pipeline.cmd weights
+pipeline.cmd train-asl
+pipeline.cmd evaluate-asl
+pipeline.cmd sample-asl
+DarijaSign.cmd
+```
+
+Le modèle MobileNetV2–LSTM est entraîné sur la RTX 4060 locale. Aucun modèle entraîné n’est fourni avec le code. `evaluate-asl` mesure le résultat sur des personnes absentes de l’entraînement, et `sample-asl` indique un fichier de test et son mot attendu. Dans l’application, choisir **Video** et ce fichier, ou utiliser la caméra. Le modèle temporel a besoin de plusieurs images et ne prédit pas à partir d’une seule photo. Si la préparation réseau est interrompue, relancer la même commande : les vidéos déjà téléchargées et vérifiées sont réutilisées.
+
+Le score de confiance est estimé sur un petit ensemble de validation ; les résultats sur de nouvelles personnes et le rejet de signes inconnus ne sont pas garantis. L’audio du navigateur dépend des voix et réglages du système. ElevenLabs reste facultatif ; sa clé doit être recréée dans `.env` si souhaité après la réinitialisation.
+
+---
+
+## Documentation historique DarijaSign
 
 **Traduction en direct** est la seule page de l’application Docker. La reconnaissance de signes marocains isolés et la traduction vers la darija, le français ou l’anglais utilisent les modèles Keras locaux. La synthèse vocale ElevenLabs est facultative. La vidéo reste sur la machine.
 

@@ -3,13 +3,13 @@ import { Download, Volume2 } from "lucide-react";
 export const languages = {
   darija: "Darija",
   french: "Français",
-  english: "Anglais",
+  english: "English",
 };
 export type Lang = keyof typeof languages;
 export type Health = {
   speech: boolean;
   voices: string[];
-  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null } | null;
+  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null; source_language?: string | null } | null;
 };
 export type Prefs = {
   language: Lang;
@@ -38,7 +38,7 @@ export async function api<T>(
     throw Error(
       typeof error.detail === "string"
         ? error.detail
-        : "Vérifiez les données saisies.",
+        : "Check the submitted data.",
     );
   }
   return res.status === 204
@@ -87,6 +87,9 @@ export function Speech({
   const [url, setUrl] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const browserVoice = language === "english" &&
+    typeof window !== "undefined" && "speechSynthesis" in window &&
+    "SpeechSynthesisUtterance" in window;
   useEffect(
     () => () => {
       if (url) URL.revokeObjectURL(url);
@@ -94,6 +97,13 @@ export function Speech({
     [url],
   );
   async function play() {
+    if (!enabled && browserVoice) {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "en-US";
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -123,30 +133,33 @@ export function Speech({
         </>
       ) : (
         <button
-          disabled={!text.trim() || !enabled || busy}
+          disabled={!text.trim() || (!enabled && !browserVoice) || busy}
           onClick={play}
           title={
             enabled
-              ? "Envoyer le texte à ElevenLabs"
-              : "Clé ElevenLabs requise sur le serveur"
+              ? "Send text to ElevenLabs"
+              : browserVoice ? "Use the browser voice" : "ElevenLabs key required"
           }
         >
           <Volume2 />
-          {busy ? "Synthèse…" : "Écouter"}
+          {busy ? "Synthèse…" : language === "english" ? "Listen" : "Écouter"}
         </button>
       )}
       {error && <small role="alert">{error}</small>}
     </div>
   );
 }
-export function Language({ prefs, set }: Config) {
+export function Language({ prefs, set, health }: Config) {
+  const options = health.live?.source_language === "english"
+    ? { english: languages.english }
+    : languages;
   return (
     <select
-      aria-label="Langue cible"
+      aria-label="Output language"
       value={prefs.language}
       onChange={(e) => set({ language: e.target.value as Lang })}
     >
-      {Object.entries(languages).map(([k, v]) => (
+      {Object.entries(options).map(([k, v]) => (
         <option key={k} value={k}>
           {v}
         </option>

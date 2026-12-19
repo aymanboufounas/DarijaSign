@@ -121,4 +121,4 @@ Les cinq premières routes du tableau sont actives sur la version Docker. Le con
 | GET /api/metrics et /api/models/{run} | Mesures de test et archive du modèle terminé |
 | GET et POST /api/history, DELETE /api/history/{id} | Historique local volontaire |
 
-Le serveur conserve au plus 24 images compactes par connexion. Un signe isolé accepté est accompagné de la confiance et de la durée de fenêtre. Les sorties de plusieurs signes sont juxtaposées. Une séquence de gloses ne constitue pas une phrase arabe.
+Le serveur conserve au plus 48 images compactes par connexion pour le modèle ASL et 24 pour les anciens modèles. Un signe isolé accepté est accompagné de la confiance et de la durée de fenêtre. Les sorties de plusieurs signes sont juxtaposées. Une séquence de gloses ne constitue pas une phrase arabe.

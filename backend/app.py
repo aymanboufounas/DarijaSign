@@ -102,19 +102,24 @@ def health():
 def live_health():
     active = defaults()
     scope = None
+    source_language = None
     if active.get("visual"):
         info = next((item for item in models() if item["run"] == active["visual"]), {})
+        source_language = info.get("source_language", "arabic")
         if "KArSL-502-Arabic-not-Moroccan" in info.get("dataset_sources", []):
             scope = "Démo KArSL : langue des signes arabe, non marocaine."
+        elif source_language == "english":
+            scope = "ASL demo: five isolated signs; English output."
+    languages = (["english"] if source_language == "english" else
+                 [lang for lang in LANGUAGES if lang in active and "visual" in active])
     return {
         "status": "ok",
         "live": {
             "version": active["version"],
             "recognition": "visual" in active,
             "recognition_scope": scope,
-            "languages": [
-                lang for lang in LANGUAGES if lang in active and "visual" in active
-            ],
+            "source_language": source_language,
+            "languages": languages,
         },
         "speech": speech.configured(),
         "voices": list(speech.voices()),
@@ -206,7 +211,10 @@ async def live(
     active = await run_in_threadpool(defaults)
     run = run or active.get("visual")
     translator = translator or active.get(language)
-    frames = deque(maxlen=24)
+    info = next((item for item in models() if item["run"] == run), {})
+    english_source = info.get("source_language") == "english"
+    minimum, maximum, stride = (32, 48, 8) if english_source else (16, 24, 4)
+    frames = deque(maxlen=maximum)
     try:
         while True:
             data = await ws.receive_bytes()
@@ -216,8 +224,8 @@ async def live(
             result = {"status": "capturing" if run else "untrained"}
             if (
                 run
-                and len(frames) >= 16
-                and (len(frames) == 16 or len(frames) % 4 == 0)
+                and len(frames) >= minimum
+                and (len(frames) == minimum or len(frames) % stride == 0)
             ):
                 result = await run_in_threadpool(
                     recognize, list(frames), run, language, translator
@@ -225,7 +233,7 @@ async def live(
                 if result["status"] == "recognized":
                     frames.clear()
                 elif len(frames) == frames.maxlen:
-                    for _ in range(4):
+                    for _ in range(stride):
                         frames.popleft()
             if overlay:
                 points = await run_in_threadpool(detect, frame)

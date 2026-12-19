@@ -10,6 +10,10 @@ if /i "%~1"=="train-transfer" goto transfer
 if /i "%~1"=="prepare-karsl" goto prepare_karsl
 if /i "%~1"=="train-karsl" goto train_karsl
 if /i "%~1"=="evaluate-karsl" goto evaluate_karsl
+if /i "%~1"=="prepare-asl" goto prepare_asl
+if /i "%~1"=="train-asl" goto train_asl
+if /i "%~1"=="evaluate-asl" goto evaluate_asl
+if /i "%~1"=="sample-asl" goto sample_asl
 echo Run pipeline.cmd prepare first. Review the licenses and annotations before running pipeline.cmd train --reviewed
 exit /b 2
 :all
@@ -53,4 +57,18 @@ if /i "%~2"=="--reviewed" set "review=--reviewed"
 exit /b %errorlevel%
 :evaluate_karsl
 %compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.evaluate_karsl
+exit /b %errorlevel%
+:prepare_asl
+set "review="
+if /i "%~2"=="--accept-research-license" set "review=--accept-research-license"
+%compose% run --rm --no-deps --build --entrypoint python prepare -u -m scripts.asl_demo prepare %review%
+exit /b %errorlevel%
+:train_asl
+%compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo train
+exit /b %errorlevel%
+:evaluate_asl
+%compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo evaluate
+exit /b %errorlevel%
+:sample_asl
+%compose% run --rm --no-deps --build -e "HAND2EAR_HOST_ROOT=%CD%" --entrypoint python prepare -u -m scripts.asl_demo sample
 exit /b %errorlevel%

@@ -401,7 +401,8 @@ i.ok {
   max-width: 100%;
 }
 .feed video {
-  object-fit: cover;
+  object-fit: contain;
+  background: black;
 }
 .feed b {
   position: absolute;

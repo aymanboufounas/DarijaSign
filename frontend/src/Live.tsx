@@ -28,12 +28,12 @@ type Prediction = {
 };
 
 const messages: Record<string, string> = {
-  untrained: "Reconnaissance indisponible",
-  unknown: "Signe inconnu",
-  no_sign: "Aucun signe détecté",
-  capturing: "En attente d’un signe…",
-  need_frames: "Ce signe nécessite une vidéo.",
-  recognized: "Signe reconnu",
+  untrained: "No trained model available",
+  unknown: "Sign not recognized",
+  no_sign: "No sign detected",
+  capturing: "Waiting for a sign…",
+  need_frames: "This model needs a video.",
+  recognized: "Sign recognized",
 };
 
 export default function Live({ config }: { config: Config }) {
@@ -94,7 +94,7 @@ export default function Live({ config }: { config: Config }) {
       );
       tell("");
     } else {
-      tell("Traduction indisponible pour ce signe.");
+      tell("Text is unavailable for this sign.");
     }
   }
 
@@ -149,7 +149,7 @@ export default function Live({ config }: { config: Config }) {
     } catch {
       if (id === request.current) {
         stop();
-        tell("Caméra inaccessible. Vérifiez les permissions du navigateur.");
+        tell("Camera unavailable. Check browser permissions.");
       }
     }
   }
@@ -174,22 +174,18 @@ export default function Live({ config }: { config: Config }) {
 
     function send() {
       if (closed || ws.readyState !== WebSocket.OPEN) return;
-      const size = Math.min(element.videoWidth, element.videoHeight);
-      if (!size || element.readyState < 2) {
+      const width = element.videoWidth;
+      const height = element.videoHeight;
+      if (!width || !height || element.readyState < 2) {
         timer = window.setTimeout(send, 65);
         return;
       }
-      ctx.drawImage(
-        element,
-        (element.videoWidth - size) / 2,
-        (element.videoHeight - size) / 2,
-        size,
-        size,
-        0,
-        0,
-        384,
-        384,
-      );
+      const scale = 384 / Math.max(width, height);
+      const drawWidth = width * scale;
+      const drawHeight = height * scale;
+      ctx.fillStyle = "black";
+      ctx.fillRect(0, 0, 384, 384);
+      ctx.drawImage(element, (384 - drawWidth) / 2, (384 - drawHeight) / 2, drawWidth, drawHeight);
       canvas.toBlob(
         (blob) => {
           if (closed || ws.readyState !== WebSocket.OPEN) return;
@@ -212,7 +208,7 @@ export default function Live({ config }: { config: Config }) {
     ws.onclose = () => {
       if (!closed) {
         stop();
-        tell("Flux interrompu. Relancez la caméra.");
+        tell("Video stream interrupted. Restart the camera.");
       }
     };
     return () => {
@@ -276,15 +272,15 @@ export default function Live({ config }: { config: Config }) {
                 }}
               >
                 <Icon />
-                {["Caméra", "Image", "Vidéo"][i]}
+                {["Camera", "Image", "Video"][i]}
               </button>
             ))}
           </div>
           {mode === 0 && (
             <button
               className="icon"
-              title="Afficher les repères"
-              aria-label="Afficher les repères"
+              title="Show landmarks"
+              aria-label="Show landmarks"
               aria-pressed={prefs.overlay}
               onClick={() => set({ overlay: !prefs.overlay })}
             >
@@ -296,12 +292,12 @@ export default function Live({ config }: { config: Config }) {
           <div className="badge">
             <i className={stream ? "ok" : ""} />
             {stream
-              ? "En direct"
+              ? "Live"
               : mode === 0
-                ? "Caméra éteinte"
+                ? "Camera off"
                 : preview
-                  ? "Aperçu"
-                  : "Import local"}
+                  ? "Preview"
+                  : "Local upload"}
           </div>
           {[0, 1, 2, 3].map((i) => (
             <i key={i} className={"corner c" + i} />
@@ -324,16 +320,16 @@ export default function Live({ config }: { config: Config }) {
               <Hand />
               <p>
                 {mode === 0
-                  ? "Cadrez vos mains et le haut du corps"
+                  ? "Keep your hands and upper body in frame"
                   : mode === 1
-                    ? "Image JPEG, PNG ou WebP"
-                    : "Vidéo de 12 secondes maximum"}
+                    ? "JPEG, PNG or WebP image"
+                    : "Video up to 12 seconds"}
               </p>
             </>
           )}
           {preview &&
             (mode === 1 ? (
-              <img src={preview} alt="Image à analyser" />
+              <img src={preview} alt="Image to analyze" />
             ) : (
               <video src={preview} controls />
             ))}
@@ -347,14 +343,14 @@ export default function Live({ config }: { config: Config }) {
               >
                 {stream || connecting ? <Square /> : <Camera />}
                 {stream
-                  ? "Arrêter"
+                  ? "Stop"
                   : connecting
-                    ? "Annuler"
-                    : "Démarrer la caméra"}
+                    ? "Cancel"
+                    : "Start camera"}
               </button>
               {devices.length > 1 && (
                 <select
-                  aria-label="Choisir la caméra"
+                  aria-label="Choose camera"
                   disabled={connecting}
                   value={prefs.camera}
                   onChange={(e) => {
@@ -364,7 +360,7 @@ export default function Live({ config }: { config: Config }) {
                 >
                   {devices.map((d, i) => (
                     <option value={d.deviceId} key={d.deviceId}>
-                      {d.label || "Caméra " + (i + 1)}
+                      {d.label || "Camera " + (i + 1)}
                     </option>
                   ))}
                 </select>
@@ -373,7 +369,7 @@ export default function Live({ config }: { config: Config }) {
           ) : (
             <label className="primary file">
               <Upload />
-              {busy ? "Analyse…" : "Choisir un fichier"}
+              {busy ? "Analyzing…" : "Choose a file"}
               <input
                 type="file"
                 disabled={busy}
@@ -406,7 +402,7 @@ export default function Live({ config }: { config: Config }) {
             {prediction.confidence != null
               ? Math.round(prediction.confidence * 100)
               : "—"}{" "}
-            % <em>confiance</em>
+            % <em>confidence</em>
           </span>
         </div>
       </section>
@@ -414,7 +410,7 @@ export default function Live({ config }: { config: Config }) {
         <div className="bar">
           <h2>
             <Languages />
-            Traduction
+            {health.live?.source_language === "english" ? "English recognition" : "Traduction"}
           </h2>
           <Language
             {...config}
@@ -427,35 +423,35 @@ export default function Live({ config }: { config: Config }) {
         <div className="outputs">
           <h3>
             <HandIcon />
-            Signes reconnus
+            Recognized signs
           </h3>
           <div className="tokens" aria-live="polite">
             {signs.length
               ? signs.map((s, i) => <span key={i}>{s}</span>)
-              : messages[prediction.status ?? ""] || "En attente d’un signe…"}
+              : messages[prediction.status ?? ""] || "Waiting for a sign…"}
           </div>
           {health.live && !ready && (
             <p className="availability">
               {health.live.recognition
-                ? "Le modèle de cette langue est indisponible."
-                : "Le modèle de signes est indisponible. Seul l’aperçu caméra est actif."}
+                ? "The model for this language is unavailable."
+                : "No sign model is loaded yet. The camera preview is available."}
             </p>
           )}
           <div className="translation">
             <div className="row">
               <h3>
-                <label htmlFor="result">Texte traduit</label>
+                <label htmlFor="result">{health.live?.source_language === "english" ? "Recognized English" : "Texte traduit"}</label>
               </h3>
               <button
                 className="icon"
-                aria-label="Copier"
-                title="Copier"
+                aria-label="Copy"
+                title="Copy"
                 disabled={!text}
                 onClick={() =>
                   navigator.clipboard
                     .writeText(text)
-                    .then(() => tell("Texte copié."))
-                    .catch(() => tell("Copie impossible."))
+                    .then(() => tell("Text copied."))
+                    .catch(() => tell("Unable to copy."))
                 }
               >
                 <Copy />
@@ -470,8 +466,8 @@ export default function Live({ config }: { config: Config }) {
               onChange={(e) => write(e.target.value)}
               placeholder={
                 ready
-                  ? "Votre traduction apparaîtra ici."
-                  : "Vous pouvez aussi saisir un texte à écouter."
+                  ? "Recognized text will appear here."
+                  : "You can also type text to listen to."
               }
             />
             <div className="row actions">
@@ -480,12 +476,12 @@ export default function Live({ config }: { config: Config }) {
                 onClick={() => save("traduction.txt", text)}
               >
                 <Download />
-                Télécharger
+                Download
               </button>
               <button
                 className="icon"
-                aria-label="Effacer"
-                title="Effacer"
+                aria-label="Clear"
+                title="Clear"
                 onClick={resetSession}
               >
                 <Trash2 />
@@ -494,16 +490,18 @@ export default function Live({ config }: { config: Config }) {
           </div>
           <div className="voice">
             <div className="row">
-              <h3>Voix ElevenLabs</h3>
-              <select
-                value={voice}
-                aria-label="Voix ElevenLabs"
-                onChange={(e) => set({ voice: e.target.value })}
-              >
-                {health.voices.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
+              <h3>{prefs.language === "english" ? "Voice" : "Voix ElevenLabs"}</h3>
+              {health.speech && (
+                <select
+                  value={voice}
+                  aria-label="ElevenLabs voice"
+                  onChange={(e) => set({ voice: e.target.value })}
+                >
+                  {health.voices.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              )}
             </div>
             <Speech
               key={JSON.stringify([text, voice, prefs.language])}
@@ -514,8 +512,10 @@ export default function Live({ config }: { config: Config }) {
             />
             <small>
               {health.speech
-                ? "Écouter envoie uniquement le texte à ElevenLabs."
-                : "Synthèse vocale indisponible · clé ElevenLabs requise."}
+                ? "Listening sends only the text to ElevenLabs."
+                : prefs.language === "english"
+                  ? "English speech uses the browser voice if available."
+                  : "Speech unavailable · ElevenLabs key required."}
             </small>
           </div>
           {notice && <small role="status">{notice}</small>}

@@ -9,6 +9,7 @@ __pycache__/
 data/raw/*
 data/processed/*
 data/manifests/*
+data/pretrained/
 artifacts/models/*
 artifacts/metrics/*
 artifacts/plots/*

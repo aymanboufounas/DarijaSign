@@ -1,0 +1,133 @@
+import io
+import sys
+import zipfile
+
+import cv2
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from ai.recognition import inference
+from backend import app
+from scripts import asl_demo
+
+
+def fake_archive(path):
+    with zipfile.ZipFile(path, 'w') as archive:
+        for split, signers in [('train', range(8)), ('val', range(8, 10)), ('test', range(10, 12))]:
+            rows = []
+            for sign in asl_demo.SIGNS:
+                for person in signers:
+                    name = f'{person}-{sign}.mp4'
+                    archive.writestr('ASL_Citizen/videos/' + name, name.encode())
+                    rows.append({'Participant ID': f'p{person}', 'Video file': name, 'Gloss': sign})
+            csv = pd.DataFrame(rows).to_csv(index=False)
+            archive.writestr(f'ASL_Citizen/splits/{split}.csv', csv)
+
+
+def test_import_preserves_participant_splits_and_existing_files(tmp_path, monkeypatch):
+    archive = tmp_path / 'fixture.zip'
+    fake_archive(archive)
+    raw = tmp_path / 'raw'
+    raw.mkdir()
+    output = tmp_path / 'manifests'
+    monkeypatch.setattr(asl_demo, 'probe', lambda path: (1.0, 30.0))
+    opener = lambda *args, **kwargs: zipfile.ZipFile(archive)
+    path = asl_demo.prepare(raw, output, opener)
+    table = pd.read_csv(path, keep_default_na=False)
+    assert len(table) == 60
+    assert table.groupby('signer_id').split.nunique().max() == 1
+    assert set(table.gloss) == set(asl_demo.SIGNS.values())
+    assert table.dataset_source.eq('ASL-Citizen').all()
+    assert table.arabic_label.eq('').all()
+    assert asl_demo.prepare(raw, output, opener).read_bytes() == path.read_bytes()
+    first = raw / table.iloc[0].video_path
+    first.write_bytes(b'modified')
+    with pytest.raises(ValueError, match='differs'):
+        asl_demo.prepare(raw, output, opener)
+    assert first.read_bytes() == b'modified'
+
+
+def test_download_requires_explicit_research_license(monkeypatch):
+    monkeypatch.setattr(sys, 'argv', ['asl_demo', 'prepare'])
+    monkeypatch.setattr(asl_demo, 'prepare', lambda: pytest.fail('License check bypassed'))
+    with pytest.raises(SystemExit) as exc:
+        asl_demo.main()
+    assert exc.value.code == 1
+
+
+def test_invalid_duration_is_skipped_without_losing_split_integrity(tmp_path, monkeypatch):
+    archive = tmp_path / 'fixture.zip'
+    fake_archive(archive)
+    raw = tmp_path / 'raw'
+    raw.mkdir()
+    monkeypatch.setattr(asl_demo, 'probe', lambda path: (22.0 if path.name == '7-HELLO.mp4' else 1.0, 30.0))
+    path = asl_demo.prepare(raw, tmp_path / 'manifests', lambda *a, **k: zipfile.ZipFile(archive))
+    data = pd.read_csv(path, keep_default_na=False)
+    assert len(data) == 59
+    assert '7-HELLO.mp4' not in set(data.video_path.str.rsplit('/', n=1).str[-1])
+    assert data.groupby('signer_id').split.nunique().max() == 1
+
+
+def test_english_recognition_does_not_use_arabic_translator(monkeypatch):
+    class Output:
+        def numpy(self):
+            return np.array([[0.95, 0.05]])
+    class Classifier:
+        def __call__(self, inputs, training=False):
+            return Output()
+    meta = {'kind': 'cnn_lstm_transfer', 'source_language': 'english', 'classes': [
+        {'sign_id': 'asl_hello', 'gloss': 'hello'}, {'sign_id': 'asl_no', 'gloss': 'no'}]}
+    monkeypatch.setattr(inference, 'load', lambda run: (meta, Classifier()))
+    monkeypatch.setattr(inference, 'detect', lambda frame: np.ones((87, 4)))
+    monkeypatch.setattr(inference, 'encode', lambda items, kind: {'rgb': np.zeros((1,), np.float32)})
+    monkeypatch.setattr(inference, 'text_to_text', lambda *args: pytest.fail('Arabic translator used'))
+    items = [(0, np.zeros((4, 4, 3))), (1, np.zeros((4, 4, 3)))]
+    english = inference.recognize(items, 'run', 'english')
+    assert english['translation'] == 'hello' and english['translation_status'] == 'ok'
+    other = inference.recognize(items, 'run', 'darija')
+    assert other['translation'] is None and other['translation_status'] == 'untrained'
+
+
+def test_health_exposes_english_without_a_translation_model(monkeypatch):
+    monkeypatch.setattr(app, 'defaults', lambda: {'visual': 'asl', 'version': 'v1'})
+    monkeypatch.setattr(app, 'models', lambda: [{'run': 'asl', 'source_language': 'english',
+                                                'dataset_sources': ['ASL-Citizen']}])
+    live = app.live_health()['live']
+    assert live['languages'] == ['english'] and 'ASL' in live['recognition_scope']
+
+
+def test_english_camera_waits_for_a_longer_sign_window(monkeypatch):
+    monkeypatch.setattr(app, 'defaults', lambda: {'visual': 'asl', 'version': 'v1'})
+    monkeypatch.setattr(app, 'models', lambda: [{'run': 'asl', 'source_language': 'english'}])
+    def recognize(items, run, language, translator):
+        assert len(items) == 32 and run == 'asl' and language == 'english'
+        return {'status': 'recognized', 'gloss': 'hello', 'translation': 'hello'}
+    monkeypatch.setattr(app, 'recognize', recognize)
+    jpg = cv2.imencode('.jpg', np.zeros((72, 96, 3), np.uint8))[1].tobytes()
+    with TestClient(app.live_app) as client:
+        with client.websocket_connect('/ws/live?language=english') as socket:
+            for index in range(32):
+                socket.send_bytes(jpg)
+                result = socket.receive_json()
+                if index < 31:
+                    assert result['status'] == 'capturing'
+            assert result['translation'] == 'hello'
+
+
+def test_sample_displays_windows_host_path(tmp_path, monkeypatch, capsys):
+    archive = tmp_path / 'fixture.zip'
+    fake_archive(archive)
+    raw = tmp_path / 'raw'
+    raw.mkdir()
+    monkeypatch.setattr(asl_demo, 'probe', lambda path: (1.0, 30.0))
+    output = tmp_path / 'manifests'
+    asl_demo.prepare(raw, output, lambda *a, **k: zipfile.ZipFile(archive))
+    monkeypatch.setattr(asl_demo, 'MANIFESTS', output)
+    monkeypatch.setenv('HAND2EAR_HOST_ROOT', r'C:\Users\ayman\DarijaSign-')
+    capsys.readouterr()
+    asl_demo.sample()
+    text = capsys.readouterr().out
+    assert 'Expected English word:' in text
+    assert r'C:\Users\ayman\DarijaSign-\data\raw\asl-citizen\clips' in text

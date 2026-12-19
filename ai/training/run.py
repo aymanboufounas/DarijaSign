@@ -101,6 +101,10 @@ def train(
         if table.dataset_source.str.contains("synthetic-test").any():
             raise ValueError("Données réelles requises")
         meta["dataset_sources"] = sorted(table.dataset_source.unique().tolist())
+        if "ASL-Citizen" in meta["dataset_sources"]:
+            if meta["dataset_sources"] != ["ASL-Citizen"]:
+                raise ValueError("ASL Citizen ne peut pas être mélangé aux corpus arabes")
+            meta["source_language"] = "english"
         meta["split_protocol"] = split_protocol(table)
         if meta["split_protocol"] == "video_stratified":
             print("Évaluation par vidéo · indépendance des signataires inconnue", flush=True)

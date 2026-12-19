@@ -112,9 +112,8 @@ def defaults():
         try:
             revision = _revision(meta)
             info, _ = _load(meta["run"], revision)
-            if role == "visual" and not any(
-                row.get("arabic_label") for row in info["classes"]
-            ):
+            label = "gloss" if info.get("source_language") == "english" else "arabic_label"
+            if role == "visual" and not any(row.get(label) for row in info["classes"]):
                 continue
         except Exception as exc:  # noqa: BLE001 - isolate deserialization failures per model
             # An incomplete export must not take down /health or hide older working runs.
@@ -188,6 +187,12 @@ def recognize(items, run, target, translator=None, translate_output=True):
     if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
         raise ValueError("Seuil de confiance invalide")
     result = decision(np.mean(scores, axis=0), meta["classes"], threshold)
-    if translate_output and result.get("arabic_label"):
-        result.update(text_to_text(result["arabic_label"], target, translator))
+    if translate_output and result.get("status") == "recognized":
+        if meta.get("source_language") == "english":
+            if target == "english":
+                result.update(translation=result["gloss"], translation_status="ok")
+            else:
+                result.update(translation=None, translation_status="untrained")
+        elif result.get("arabic_label"):
+            result.update(text_to_text(result["arabic_label"], target, translator))
     return dict(result, window_ms=round(1000 * (items[-1][0] - items[0][0])), run=run)

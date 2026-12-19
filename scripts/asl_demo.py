@@ -1,0 +1,222 @@
+"""Prepare five isolated ASL signs and train an English-output model locally."""
+
+import argparse
+import io
+import json
+import ntpath
+import os
+import zlib
+from pathlib import Path, PurePosixPath
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+
+import pandas as pd
+from remotezip import RemoteZip
+
+from ai.preprocessing.corpus import MANIFESTS, RAW
+from ai.training.run import RUNS
+from models.training import manifest, verify_sources
+from scripts.prepare_dataset import digest
+from scripts.pretrained import WEIGHTS, verify as verify_backbone
+from vision.acquisition import probe
+
+URL = 'https://download.microsoft.com/download/b/8/8/b88c0bae-e6c1-43e1-8726-98cf5af36ca4/ASL_Citizen.zip'
+LICENSE = 'https://www.microsoft.com/en-us/research/project/asl-citizen/dataset-license/'
+SOURCE = 'ASL-Citizen'
+SIGNS = {'HELLO': 'hello', 'THANKYOU': 'thank you', 'YES': 'yes', 'NO': 'no', 'HELP': 'help'}
+NAME = 'asl_citizen_five_v1'
+MAX_VIDEO_BYTES = 30 * 1024 * 1024
+
+
+def rows_from_archive(archive):
+    rows = []
+    for split in ('train', 'val', 'test'):
+        table = pd.read_csv(io.BytesIO(archive.read(f'ASL_Citizen/splits/{split}.csv')),
+                            dtype=str, keep_default_na=False)
+        if not {'Participant ID', 'Video file', 'Gloss'}.issubset(table.columns):
+            raise ValueError('ASL Citizen metadata columns missing')
+        for item in table[table.Gloss.isin(SIGNS)].to_dict('records'):
+            filename, signer, gloss = item['Video file'], item['Participant ID'], item['Gloss']
+            path = PurePosixPath(filename)
+            if (not filename or path.name != filename or '\\' in filename or ':' in filename
+                    or path.suffix.lower() != '.mp4' or not signer):
+                raise ValueError('Invalid ASL Citizen video name or participant')
+            member = 'ASL_Citizen/videos/' + filename
+            info = archive.getinfo(member)
+            if info.is_dir() or info.file_size <= 0 or info.file_size > MAX_VIDEO_BYTES:
+                raise ValueError('Invalid ASL Citizen video size')
+            rows.append((split, filename, signer, gloss, member, info))
+    if len({row[1] for row in rows}) != len(rows):
+        raise ValueError('Duplicate ASL Citizen video across partitions')
+    for split in ('train', 'val', 'test'):
+        for sign in SIGNS:
+            signers = {row[2] for row in rows if row[0] == split and row[3] == sign}
+            if len(signers) < (8 if split == 'train' else 2):
+                raise ValueError(f'Insufficient ASL Citizen participants for {split}: {sign}')
+    signer_splits = {}
+    for split, _, signer, _, _, _ in rows:
+        if signer in signer_splits and signer_splits[signer] != split:
+            raise ValueError('ASL Citizen participant present in multiple partitions')
+        signer_splits[signer] = split
+    return rows
+
+
+def crc32(path):
+    value = 0
+    with path.open('rb') as file:
+        while block := file.read(1024 * 1024):
+            value = zlib.crc32(block, value)
+    return value & 0xffffffff
+
+
+def acquire_clip(archive, member, info, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        if path.is_symlink() or path.stat().st_size != info.file_size or crc32(path) != info.CRC:
+            raise ValueError(f'Existing ASL video differs: {path}')
+        return
+    temporary = None
+    try:
+        with archive.open(member) as source, NamedTemporaryFile(dir=path.parent, delete=False) as target:
+            temporary = Path(target.name)
+            size = 0
+            while block := source.read(1024 * 1024):
+                size += len(block)
+                if size > info.file_size or size > MAX_VIDEO_BYTES:
+                    raise ValueError('ASL video exceeds its advertised size')
+                target.write(block)
+        if size != info.file_size or crc32(temporary) != info.CRC:
+            raise ValueError('ASL video is incomplete')
+        # Do not replace files created while downloading.
+        try:
+            os.link(temporary, path)
+        except OSError:
+            with temporary.open('rb') as source, path.open('xb') as target:
+                try:
+                    import shutil
+                    shutil.copyfileobj(source, target)
+                except OSError:
+                    target.close()
+                    path.unlink(missing_ok=True)
+                    raise
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
+    folder = raw / 'asl-citizen' / 'clips'
+    with archive_class(URL, timeout=60) as archive:
+        selected = rows_from_archive(archive)
+        size = sum(row[5].file_size for row in selected)
+        print(f'ASL Citizen: {len(selected)} videos, approximately {size / 1024**2:.0f} MiB extracted.', flush=True)
+        catalog, skipped = [], 0
+        for index, (split, filename, signer, sign, member, info) in enumerate(selected, 1):
+            path = folder / filename
+            acquire_clip(archive, member, info, path)
+            try:
+                duration, fps = probe(path)
+                if not 1 / fps < duration <= 12:
+                    raise ValueError('Unsupported video duration')
+            except (OSError, ValueError):
+                skipped += 1
+                print(f'Skipped an unreadable or too-long {sign} video ({split}).', flush=True)
+                continue
+            catalog.append(dict(video_path=path.resolve().relative_to(raw.resolve()).as_posix(),
+                                sign_id='asl_' + sign.lower(), gloss=SIGNS[sign],
+                                arabic_label='', darija_label='', signer_id=signer,
+                                dataset_source=SOURCE, split=split, sha256=digest(path),
+                                duration=duration, fps=fps))
+            if index % 20 == 0 or index == len(selected):
+                print(f'ASL videos prepared: {index}/{len(selected)}', flush=True)
+    print('Excluded unsupported videos:', skipped, flush=True)
+    if not catalog:
+        raise ValueError('No readable ASL videos')
+    valid = pd.DataFrame(catalog)
+    for split in ('train', 'val', 'test'):
+        for sign in SIGNS:
+            group = valid[(valid.split == split) & (valid.sign_id == 'asl_' + sign.lower())]
+            if group.signer_id.nunique() < (5 if split == 'train' else 2):
+                raise ValueError(f'Insufficient valid ASL signers for {split}: {sign}')
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / (NAME + '.csv')
+    with TemporaryDirectory(dir=output) as temporary:
+        candidate = Path(temporary) / destination.name
+        valid.to_csv(candidate, index=False)
+        table = manifest(candidate)
+        if destination.exists():
+            if destination.read_bytes() != candidate.read_bytes():
+                raise ValueError(f'Existing manifest differs: {destination}')
+        else:
+            candidate.replace(destination)
+    print('ASL participant-independent splits:', table.groupby('split').size().to_dict(), flush=True)
+    print('Words:', ', '.join(SIGNS.values()), flush=True)
+    return destination
+
+
+def train():
+    from ai.training.run import train as train_run
+
+    path = MANIFESTS / (NAME + '.csv')
+    if not path.is_file():
+        raise ValueError('Run pipeline.cmd prepare-asl --accept-research-license first.')
+    table = manifest(path)
+    if not table.dataset_source.eq(SOURCE).all():
+        raise ValueError('Unexpected ASL manifest source')
+    verify_sources(table, RAW)
+    weights = verify_backbone(WEIGHTS)
+    run = 'hand2ear_asl_' + digest(path)[:16] + '_' + weights[:8]
+    complete = RUNS / run / 'complete.json'
+    if complete.exists():
+        info = json.loads(complete.read_text(encoding='utf8'))
+        if (info.get('sha256') != digest(path) or info.get('kind') != 'cnn_lstm_transfer'
+                or info.get('backbone_sha256') != weights or info.get('source_language') != 'english'
+                or digest(complete.parent / info['file']) != info['checksum']):
+            raise ValueError('Existing ASL model does not match this experiment')
+        print('ASL model already trained:', run, flush=True)
+        return
+    train_run(run, NAME, 'cnn_lstm_transfer', batch=4, backbone_weights=WEIGHTS)
+    print('ASL model ready:', run, flush=True)
+
+
+def evaluate():
+    from ai.evaluation.report import evaluate as evaluate_run
+    from ai.recognition.inference import models
+
+    model = next((item for item in models() if item.get('source_language') == 'english'
+                  and SOURCE in item.get('dataset_sources', [])), None)
+    if not model:
+        raise ValueError('No completed ASL model. Run pipeline.cmd train-asl first.')
+    print('Evaluating held-out ASL signers:', model['run'], flush=True)
+    result = evaluate_run(model['run'])
+    rejected = sum(row[-1] for row in result['matrix'])
+    print(f"Test videos: {result['samples']} | accuracy: {100 * result['accuracy']:.1f}% | "
+          f"rejected: {rejected} | test signers: {result['signers']}", flush=True)
+    print('Report: artifacts/models/studio/' + model['run'] + '/metrics.json', flush=True)
+
+
+def sample():
+    table = manifest(MANIFESTS / (NAME + '.csv'))
+    row = table[table.split.eq('test')].iloc[0]
+    print('Expected English word:', row.gloss)
+    root = os.environ.get('HAND2EAR_HOST_ROOT', '')
+    print('Video:', ntpath.join(root, 'data', 'raw', row.video_path.replace('/', '\\')))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('stage', choices=('prepare', 'train', 'evaluate', 'sample'))
+    parser.add_argument('--accept-research-license', action='store_true')
+    args = parser.parse_args()
+    try:
+        if args.stage == 'prepare':
+            if not args.accept_research_license:
+                raise ValueError('Read the non-commercial research license first: ' + LICENSE)
+            prepare()
+        else:
+            {'train': train, 'evaluate': evaluate, 'sample': sample}[args.stage]()
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f'Hand2Ear stopped: {error}\n')
+
+
+if __name__ == '__main__':
+    main()
