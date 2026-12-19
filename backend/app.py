@@ -1,5 +1,6 @@
 """Local, private, single-process workstation. No automatic collection."""
 
+import hashlib
 import json
 import re
 from collections import deque
@@ -28,6 +29,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ai.computer_vision.landmarks import detect
+from ai.nlp.darija import service as darija_service
 from ai.nlp.translation import LANGUAGES
 from ai.preprocessing.corpus import MANIFESTS, RAW, build, read
 from ai.preprocessing.parallel import prepare_text
@@ -113,16 +115,19 @@ def live_health():
             calibration = info.get("validation_calibration", {})
             if calibration and not calibration.get("calibrated", False):
                 scope += " Model scores are not calibrated."
-    languages = (["english"] if source_language == "english" else
+    darija_revision = darija_service.revision()
+    languages = (["english", "darija"] if source_language == "english" else
                  [lang for lang in LANGUAGES if lang in active and "visual" in active])
+    version = hashlib.sha256(repr((active["version"], darija_revision)).encode()).hexdigest()[:16]
     return {
         "status": "ok",
         "live": {
-            "version": active["version"],
+            "version": version,
             "recognition": "visual" in active,
             "recognition_scope": scope,
             "source_language": source_language,
             "languages": languages,
+            "darija_engine": "keras_transformer" if darija_revision else "five_sign_demo",
         },
         "speech": speech.configured(),
         "voices": list(speech.voices()),
@@ -134,6 +139,16 @@ class Text(BaseModel):
     language: Literal["darija", "french", "english"]
     voice: str | None = Field(default=None, max_length=50)
     translator: str | None = None
+
+
+class EnglishText(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/translate-english")
+@live_app.post("/api/translate-english")
+def translate_english(body: EnglishText):
+    return darija_service.translate_english(body.text)
 
 
 @app.post("/api/translate")

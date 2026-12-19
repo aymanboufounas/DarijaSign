@@ -17,12 +17,15 @@ import {
 } from "lucide-react";
 import { api, Config, Language, Speech, save } from "./shared";
 import Hand from "./Hand";
+import { speakAutomatically, stopAutomaticSpeech } from "./autoSpeech";
 
 type Prediction = {
   status?: string;
   points?: number[][];
   gloss?: string;
   translation?: string;
+  translation_status?: string;
+  translation_engine?: string;
   confidence?: number;
   latency_ms?: number;
 };
@@ -50,10 +53,13 @@ export default function Live({ config }: { config: Config }) {
   const [text, write] = useState("");
   const [fps, setFps] = useState(0);
   const [notice, tell] = useState("");
+  const [translationEngine, setTranslationEngine] = useState("");
   const [reset, restart] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
   const request = useRef(0);
   const last = useRef({ word: "", time: 0 });
+  const autoSpeak = useRef(prefs.autoSpeak);
+  autoSpeak.current = prefs.autoSpeak;
   const voice = health.voices.includes(prefs.voice)
     ? prefs.voice
     : health.voices[0] || "";
@@ -64,6 +70,8 @@ export default function Live({ config }: { config: Config }) {
     setSigns([]);
     write("");
     tell("");
+    setTranslationEngine("");
+    stopAutomaticSpeech();
     last.current = { word: "", time: 0 };
   }
 
@@ -72,6 +80,7 @@ export default function Live({ config }: { config: Config }) {
     setStream(null);
     setFps(0);
     setConnecting(false);
+    stopAutomaticSpeech();
   }
 
   function receive(result: Prediction) {
@@ -93,14 +102,19 @@ export default function Live({ config }: { config: Config }) {
         [previous, translation].filter(Boolean).join(" · ").slice(-500),
       );
       tell("");
+      setTranslationEngine(result.translation_engine || "");
+      if (autoSpeak.current) speakAutomatically(translation, prefs.language, tell);
     } else {
-      tell("Text is unavailable for this sign.");
+      tell(result.translation_status === "untrained"
+        ? "Train the English-to-Darija model to translate this sign."
+        : "Text is unavailable for this sign.");
     }
   }
 
   useEffect(() => {
     return () => {
       request.current++;
+      stopAutomaticSpeech();
     };
   }, []);
 
@@ -410,7 +424,7 @@ export default function Live({ config }: { config: Config }) {
         <div className="bar">
           <h2>
             <Languages />
-            {health.live?.source_language === "english" ? "English recognition" : "Traduction"}
+            {health.live?.source_language === "english" ? "English → Darija" : "Traduction"}
           </h2>
           <Language
             {...config}
@@ -440,7 +454,9 @@ export default function Live({ config }: { config: Config }) {
           <div className="translation">
             <div className="row">
               <h3>
-                <label htmlFor="result">{health.live?.source_language === "english" ? "Recognized English" : "Texte traduit"}</label>
+                <label htmlFor="result">{health.live?.source_language === "english"
+                  ? (prefs.language === "darija" ? "Darija translation" : "Recognized English")
+                  : "Texte traduit"}</label>
               </h3>
               <button
                 className="icon"
@@ -488,9 +504,16 @@ export default function Live({ config }: { config: Config }) {
               </button>
             </div>
           </div>
+          {health.live?.source_language === "english" && prefs.language === "darija" && (
+            <p className="availability" role="status">
+              {translationEngine === "five_sign_demo" || (!translationEngine && health.live.darija_engine === "five_sign_demo")
+                ? "Five-sign word demo. Train the Keras model for neural translation."
+                : "Keras translation is experimental; check the result."}
+            </p>
+          )}
           <div className="voice">
             <div className="row">
-              <h3>{prefs.language === "english" ? "Voice" : "Voix ElevenLabs"}</h3>
+              <h3>Voice</h3>
               {health.speech && (
                 <select
                   value={voice}
@@ -503,6 +526,13 @@ export default function Live({ config }: { config: Config }) {
                 </select>
               )}
             </div>
+            <label className="auto-speech">
+              <input type="checkbox" checked={prefs.autoSpeak} onChange={(event) => {
+                if (!event.target.checked) stopAutomaticSpeech();
+                set({ autoSpeak: event.target.checked });
+              }} />
+              Speak each recognized translation automatically
+            </label>
             <Speech
               key={JSON.stringify([text, voice, prefs.language])}
               text={text}
@@ -511,11 +541,8 @@ export default function Live({ config }: { config: Config }) {
               enabled={health.speech}
             />
             <small>
-              {health.speech
-                ? "Listening sends only the text to ElevenLabs."
-                : prefs.language === "english"
-                  ? "English speech uses the browser voice if available."
-                  : "Speech unavailable · ElevenLabs key required."}
+              Automatic speech uses an available browser voice; Arabic pronunciation varies by voice.
+              {health.speech && " The manual Listen button sends the text to ElevenLabs."}
             </small>
           </div>
           {notice && <small role="status">{notice}</small>}

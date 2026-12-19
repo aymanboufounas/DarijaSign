@@ -15,12 +15,13 @@ function preferences(): Prefs {
   }
   return {
     language:
-      saved.language && Object.hasOwn(languages, saved.language)
+      saved.language && Object.hasOwn(languages, saved.language) && !(saved.autoSpeak === undefined && saved.language === "english")
         ? saved.language
-        : "english",
+        : "darija",
     voice: saved.voice || "",
     overlay: saved.overlay === true,
     camera: saved.camera || "",
+    autoSpeak: saved.autoSpeak !== false,
   };
 }
 
@@ -38,8 +39,8 @@ function App() {
     localStorage.prefs = JSON.stringify(next);
   }
   useEffect(() => {
-    if (health.live?.source_language === "english" && prefs.language !== "english") {
-      set({ language: "english" });
+    if (health.live?.source_language === "english" && prefs.language !== "english" && prefs.language !== "darija") {
+      set({ language: "darija" });
     }
   }, [health.live?.source_language]);
   const state = error

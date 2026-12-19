@@ -29,6 +29,7 @@ services:
       ELEVENLABS_VOICE_ID: "${ELEVENLABS_VOICE_ID:-}"
     volumes:
       - ../artifacts/models/studio:/app/artifacts/models/studio:ro
+      - ../artifacts/models/darija:/app/artifacts/models/darija:ro
   prepare:
     profiles: ["training"]
     build:

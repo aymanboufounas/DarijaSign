@@ -526,6 +526,21 @@ textarea::placeholder {
   padding-block: 5px;
   min-height: 34px;
 }
+.auto-speech {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.auto-speech input {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--teal);
+}
 .availability {
   padding: 10px 14px;
   border-radius: 10px;

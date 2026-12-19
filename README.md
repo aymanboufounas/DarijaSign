@@ -1,6 +1,26 @@
 # Hand2Ear · ASL English demo
 
-La première version reconnaît cinq signes isolés de langue des signes américaine (ASL) et affiche un mot en anglais : **hello, thank you, yes, no, help**. Elle fonctionne avec une vidéo ou une caméra et propose la synthèse vocale anglaise du navigateur si elle est disponible. Les signes et l’anglais sont deux langues différentes : cette démonstration ne reconnaît pas les phrases signées continues. La traduction automatique de l’anglais vers l’arabe avec un modèle NLP sera une étape distincte et n’est pas encore implémentée.
+La démonstration reconnaît cinq signes isolés d’ASL : **hello, thank you, yes, no, help**. Elle affiche l’anglais et peut traduire la glose en darija, puis la lire automatiquement. Une suite de signes reconnus n’est pas une traduction fiable de phrases continues.
+
+## Ajouter la traduction anglais → darija
+
+Si le modèle ASL est déjà entraîné, **ne lancez pas `cleanup.cmd`** : ces commandes conservent les vidéos et le modèle ASL existants. Démarrez Docker Desktop, puis dans CMD :
+
+```bat
+git pull --ff-only origin main
+darija.cmd prepare
+darija.cmd train
+darija.cmd evaluate
+DarijaSign.cmd
+```
+
+`prepare` télécharge le corpus de phrases [DODa](https://github.com/darija-open-dataset/dataset), dont la licence CC BY-NC 4.0 exige l’attribution et limite l’usage au non-commercial, puis construit les partitions sans doublons entre elles. `train` entraîne sur la RTX 4060 un Transformer encodeur–décodeur Keras, avec SentencePiece, à partir des textes d’entraînement seulement. Le meilleur checkpoint est choisi sur la perte de validation. Les modèles et données sont enregistrés séparément du modèle ASL. L’entraînement peut être long ; ajuster le lot avec `darija.cmd train --batch 16` en cas de mémoire GPU insuffisante.
+
+`evaluate` calcule BLEU et chrF sur **200 phrases de test** par défaut et enregistre les exemples et résultats dans `artifacts/metrics/darija` ; utiliser `darija.cmd evaluate --limit 0` pour tout le test. Vérifier aussi manuellement les traductions : l’exactitude du modèle n’est pas garantie. Pour tester une phrase : `darija.cmd translate "How are you?"`.
+
+Dans l’application, choisir **Darija**, puis **Video** ou **Camera** et activer **Speak each recognized translation automatically**. L’audio automatique utilise une voix arabe du navigateur si elle est disponible ; une voix arabe standard peut prononcer la darija imparfaitement. Si aucune voix arabe n’est installée, le texte reste visible et un message explique le problème. L’écoute manuelle ElevenLabs reste facultative et envoie le texte au service si une clé est configurée.
+
+Avant l’entraînement du Transformer, seules les cinq gloses ASL ont une traduction de démonstration par dictionnaire, explicitement indiquée dans l’interface. Ce n’est pas le modèle NLP. Une fois entraîné, le modèle Keras est chargé automatiquement et remplace ce comportement lorsque sa sortie est exploitable ; si le modèle ne fonctionne pas, le dictionnaire sert de secours pour ces cinq mots uniquement. Le modèle de reconnaissance ASL reste expérimental et peut rejeter ou mal reconnaître un signe.
 
 ## 1. Réinitialiser l’ancien environnement sur Windows
 

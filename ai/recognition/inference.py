@@ -197,6 +197,15 @@ def recognize(items, run, target, translator=None, translate_output=True):
         if meta.get("source_language") == "english":
             if target == "english":
                 result.update(translation=result["gloss"], translation_status="ok")
+            elif target == "darija":
+                from ai.nlp.darija.service import translate_english
+
+                translated = translate_english(result["gloss"])
+                result.update(
+                    translation=translated.get("arab"),
+                    translation_status=translated["status"],
+                    translation_engine=translated.get("engine"),
+                )
             else:
                 result.update(translation=None, translation_status="untrained")
         elif result.get("arabic_label"):

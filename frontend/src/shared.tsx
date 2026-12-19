@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download, Volume2 } from "lucide-react";
+import { canSpeakInBrowser, speakAutomatically, stopAutomaticSpeech } from "./autoSpeech";
 export const languages = {
   darija: "Darija",
   french: "Français",
@@ -9,13 +10,14 @@ export type Lang = keyof typeof languages;
 export type Health = {
   speech: boolean;
   voices: string[];
-  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null; source_language?: string | null } | null;
+  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null; source_language?: string | null; darija_engine?: string } | null;
 };
 export type Prefs = {
   language: Lang;
   voice: string;
   overlay: boolean;
   camera: string;
+  autoSpeak: boolean;
 };
 export type Config = {
   health: Health;
@@ -87,9 +89,7 @@ export function Speech({
   const [url, setUrl] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const browserVoice = language === "english" &&
-    typeof window !== "undefined" && "speechSynthesis" in window &&
-    "SpeechSynthesisUtterance" in window;
+  const browserVoice = canSpeakInBrowser();
   useEffect(
     () => () => {
       if (url) URL.revokeObjectURL(url);
@@ -98,10 +98,8 @@ export function Speech({
   );
   async function play() {
     if (!enabled && browserVoice) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "en-US";
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      stopAutomaticSpeech();
+      speakAutomatically(text, language as Lang, setError);
       return;
     }
     setBusy(true);
@@ -151,7 +149,7 @@ export function Speech({
 }
 export function Language({ prefs, set, health }: Config) {
   const options = health.live?.source_language === "english"
-    ? { english: languages.english }
+    ? { darija: languages.darija, english: languages.english }
     : languages;
   return (
     <select
