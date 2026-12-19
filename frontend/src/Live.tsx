@@ -56,6 +56,7 @@ export default function Live({ config }: { config: Config }) {
   const [fps, setFps] = useState(0);
   const [notice, tell] = useState("");
   const [reset, restart] = useState(0);
+  const [experimentalRun, setExperimentalRun] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const request = useRef(0);
   const last = useRef({ word: "", time: 0 });
@@ -64,7 +65,12 @@ export default function Live({ config }: { config: Config }) {
   const voice = health.voices.includes(prefs.voice)
     ? prefs.voice
     : health.voices[0] || "";
-  const ready = health.live?.languages.includes(prefs.language);
+  const experimental = health.live?.experimental_asl;
+  const selectedRun = experimentalRun === experimental?.run ? experimentalRun : "";
+  const sourceLanguage = selectedRun ? "english" : health.live?.source_language;
+  const ready = selectedRun
+    ? prefs.language === "english" || prefs.language === "darija"
+    : health.live?.languages.includes(prefs.language);
 
   function clear() {
     predict({});
@@ -177,6 +183,7 @@ export default function Live({ config }: { config: Config }) {
       language: prefs.language,
       overlay: String(prefs.overlay),
     });
+    if (selectedRun) params.set("run", selectedRun);
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(
       scheme + "//" + location.host + "/ws/live?" + params,
@@ -229,7 +236,7 @@ export default function Live({ config }: { config: Config }) {
       window.clearTimeout(timer);
       ws.close();
     };
-  }, [stream, prefs.language, prefs.overlay, health.live?.version, reset]);
+  }, [stream, prefs.language, prefs.overlay, health.live?.version, selectedRun, reset]);
 
   useEffect(() => {
     if (!file) return;
@@ -244,6 +251,7 @@ export default function Live({ config }: { config: Config }) {
     const data = new FormData();
     data.append("file", file);
     data.append("language", prefs.language);
+    if (selectedRun) data.append("run", selectedRun);
     setBusy(true);
     api<Prediction>("recognize", data)
       .then((result) => {
@@ -258,7 +266,7 @@ export default function Live({ config }: { config: Config }) {
     return () => {
       current = false;
     };
-  }, [file, prefs.language, health.live?.version]);
+  }, [file, prefs.language, health.live?.version, selectedRun]);
 
   function resetSession() {
     clear();
@@ -423,18 +431,31 @@ export default function Live({ config }: { config: Config }) {
             {prediction.confidence != null
               ? Math.round(prediction.confidence * 100)
               : "—"}{" "}
-            % <em>{health.live?.source_language === "english" ? "model score" : "confidence"}</em>
+            % <em>{sourceLanguage === "english" ? "model score" : "confidence"}</em>
           </span>
         </div>
       </section>
       <section className="card results">
+        {experimental && <div className="experimental-choice">
+          <button type="button" aria-pressed={!!selectedRun} onClick={() => {
+            clear();
+            if (!selectedRun && prefs.language !== "english" && prefs.language !== "darija") {
+              set({ language: "darija" });
+            }
+            setExperimentalRun(selectedRun ? "" : experimental.run);
+          }}>
+            {selectedRun ? "Stop experimental ASL model" : `Use experimental ${experimental.signs}-sign ASL model`}
+          </button>
+          <span>Held-out test accuracy: {(experimental.accuracy * 100).toFixed(1)}%. Predictions may be wrong.</span>
+        </div>}
         <div className="bar">
           <h2>
             <Languages />
-            {health.live?.source_language === "english" ? "English → Darija" : "Traduction"}
+            {sourceLanguage === "english" ? "English → Darija" : "Traduction"}
           </h2>
           <Language
             {...config}
+            sourceLanguage={sourceLanguage ?? undefined}
             set={(changes) => {
               clear();
               set(changes);
@@ -453,7 +474,7 @@ export default function Live({ config }: { config: Config }) {
           </div>
           {health.live && !ready && (
             <p className="availability">
-              {health.live.recognition
+              {health.live.recognition || selectedRun
                 ? "The model for this language is unavailable."
                 : "No sign model is loaded yet. The camera preview is available."}
             </p>
@@ -461,7 +482,7 @@ export default function Live({ config }: { config: Config }) {
           <div className="translation">
             <div className="row">
               <h3>
-                <label htmlFor="result">{health.live?.source_language === "english"
+                <label htmlFor="result">{sourceLanguage === "english"
                   ? (prefs.language === "darija" ? "Darija translation" : "Recognized English")
                   : "Texte traduit"}</label>
               </h3>

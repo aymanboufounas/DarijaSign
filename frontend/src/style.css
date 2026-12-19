@@ -521,6 +521,23 @@ em {
   padding: 26px 22px 22px;
   flex: 1;
 }
+.experimental-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 22px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.experimental-choice button {
+  color: var(--teal);
+  border: 1px solid var(--teal);
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: var(--tint);
+  cursor: pointer;
+}
 .tokens {
   margin: 12px 0 14px;
   min-height: 32px;

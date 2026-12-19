@@ -61,3 +61,21 @@ def test_expanded_asl_model_waits_for_heldout_evaluation(tmp_path, monkeypatch):
     expanded['classes'] *= 6
     monkeypatch.setattr(inference, 'RUNS', tmp_path)
     assert not inference._heldout_usable(expanded)
+
+
+def test_evaluated_low_accuracy_model_requires_explicit_selection(tmp_path, monkeypatch):
+    evaluated = asl('measured', 0.56, 38, 0.71)
+    evaluated['classes'] *= 9
+    folder = tmp_path / 'measured'
+    folder.mkdir()
+    (folder / 'metrics.json').write_text(json.dumps({
+        'run': 'measured', 'kind': 'cnn_lstm_transfer', 'samples': 207,
+        'accuracy': 84 / 207,
+    }))
+    monkeypatch.setattr(inference, 'RUNS', tmp_path)
+    monkeypatch.setattr(inference, 'models', lambda: [evaluated])
+    monkeypatch.setattr(inference, 'load', lambda run: (evaluated, object()))
+    assert inference.experimental_asl_model() == {
+        'run': 'measured', 'accuracy': 84 / 207, 'signs': 18,
+    }
+    assert not inference._heldout_usable(evaluated)

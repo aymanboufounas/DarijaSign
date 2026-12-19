@@ -121,6 +121,33 @@ def _heldout_usable(info):
         return False
 
 
+def experimental_asl_model():
+    """Offer a measured ASL model for explicit local use when automatic activation declines it."""
+    for info in models():
+        if (info.get("kind") not in VISUAL or info.get("source_language") != "english"
+                or "ASL-Citizen" not in info.get("dataset_sources", [])
+                or not ready_for_live(info) or _heldout_usable(info)):
+            continue
+        report = RUNS / info["run"] / "metrics.json"
+        try:
+            metrics = json.loads(report.read_text(encoding="utf8"))
+            accuracy = float(metrics["accuracy"])
+            if (metrics["run"] != info["run"] or metrics["kind"] != info["kind"]
+                    or int(metrics["samples"]) < 20 or not np.isfinite(accuracy)
+                    or not 0 <= accuracy < 0.5):
+                continue
+            # A model may have been removed or changed since its evaluation.
+            load(info["run"])
+        except Exception as exc:  # noqa: BLE001 - a damaged model must not break health
+            logging.getLogger(__name__).warning(
+                "Experimental ASL model %s ignored (%s)", info["run"], type(exc).__name__
+            )
+            continue
+        return {"run": info["run"], "accuracy": accuracy,
+                "signs": len(info.get("classes", []))}
+    return None
+
+
 def defaults():
     """Prefer the most recently finished usable run per role, never test-set rankings."""
     selected = {}

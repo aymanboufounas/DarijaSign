@@ -9,7 +9,7 @@ export type Lang = keyof typeof languages;
 export type Health = {
   speech: boolean;
   voices: string[];
-  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null; source_language?: string | null; darija_engine?: string } | null;
+  live: { recognition: boolean; languages: Lang[]; version: string; recognition_scope?: string | null; source_language?: string | null; darija_engine?: string; experimental_asl?: { run: string; accuracy: number; signs: number } | null } | null;
 };
 export type Prefs = {
   language: Lang;
@@ -140,8 +140,8 @@ export function Speech({
     </div>
   );
 }
-export function Language({ prefs, set, health }: Config) {
-  const options = health.live?.source_language === "english"
+export function Language({ prefs, set, health, sourceLanguage }: Config & { sourceLanguage?: string }) {
+  const options = (sourceLanguage ?? health.live?.source_language) === "english"
     ? { darija: languages.darija, english: languages.english }
     : languages;
   return (

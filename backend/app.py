@@ -34,7 +34,7 @@ from ai.nlp.darija import service as darija_service
 from ai.nlp.translation import LANGUAGES
 from ai.preprocessing.corpus import MANIFESTS, RAW, build, read
 from ai.preprocessing.parallel import prepare_text
-from ai.recognition.inference import defaults, models, recognize, text_to_text
+from ai.recognition.inference import defaults, experimental_asl_model, models, recognize, text_to_text
 from ai.training.device import inventory
 from ai.training.run import KINDS, NAME, ROOT, RUNS
 from backend import collection, db, jobs, personal, speech
@@ -138,6 +138,7 @@ def live_health():
             "source_language": source_language,
             "languages": languages,
             "darija_engine": "keras_transformer" if darija_revision else "gloss_dictionary",
+            "experimental_asl": experimental_asl_model(),
         },
         "speech": speech.configured(),
         "voices": list(speech.voices()),
