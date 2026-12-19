@@ -13,6 +13,7 @@ if /i "%~1"=="evaluate-karsl" goto evaluate_karsl
 if /i "%~1"=="prepare-asl" goto prepare_asl
 if /i "%~1"=="train-asl" goto train_asl
 if /i "%~1"=="evaluate-asl" goto evaluate_asl
+if /i "%~1"=="diagnose-asl" goto diagnose_asl
 if /i "%~1"=="sample-asl" goto sample_asl
 echo Run pipeline.cmd prepare first. Review the licenses and annotations before running pipeline.cmd train --reviewed
 exit /b 2
@@ -68,6 +69,9 @@ exit /b %errorlevel%
 exit /b %errorlevel%
 :evaluate_asl
 %compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo evaluate
+exit /b %errorlevel%
+:diagnose_asl
+%compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo diagnose
 exit /b %errorlevel%
 :sample_asl
 %compose% run --rm --no-deps --build -e "HAND2EAR_HOST_ROOT=%CD%" --entrypoint python prepare -u -m scripts.asl_demo sample

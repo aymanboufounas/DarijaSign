@@ -6,18 +6,20 @@ import json
 import ntpath
 import os
 import zlib
+from collections import Counter
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import pandas as pd
+import numpy as np
 from remotezip import RemoteZip
 
 from ai.preprocessing.corpus import MANIFESTS, RAW
 from ai.training.run import RUNS
-from models.training import manifest, verify_sources
+from models.training import manifest, verify_sources, video_path
 from scripts.prepare_dataset import digest
 from scripts.pretrained import WEIGHTS, verify as verify_backbone
-from vision.acquisition import probe
+from vision.acquisition import clip, probe
 
 URL = 'https://download.microsoft.com/download/b/8/8/b88c0bae-e6c1-43e1-8726-98cf5af36ca4/ASL_Citizen.zip'
 LICENSE = 'https://www.microsoft.com/en-us/research/project/asl-citizen/dataset-license/'
@@ -194,6 +196,49 @@ def evaluate():
     print('Report: artifacts/models/studio/' + model['run'] + '/metrics.json', flush=True)
 
 
+def diagnose():
+    """Inspect the validation partition without changing the model or using test clips."""
+    from ai.recognition.inference import load, models, recognize
+    from ai.recognition.networks import encode
+
+    info = next((item for item in models() if item.get('source_language') == 'english'
+                 and SOURCE in item.get('dataset_sources', [])), None)
+    if not info:
+        raise ValueError('No completed ASL model. Run pipeline.cmd train-asl first.')
+    path = MANIFESTS / (info['dataset'] + '.csv')
+    if digest(path) != info['sha256']:
+        raise ValueError('The model manifest has changed')
+    rows = manifest(path)
+    rows = rows[rows.split == 'val']
+    verify_sources(rows, RAW)
+    info, model = load(info['run'])
+    statuses, correct, total = Counter(), Counter(), Counter()
+    confidence = []
+    for row in rows.itertuples():
+        items = clip(video_path(row.video_path, RAW), 256, 12)
+        inputs = encode(items, info['kind'])
+        scores = np.asarray(model({k: v[None] for k, v in inputs.items()}, training=False).numpy()[0])
+        if not np.isfinite(scores).all() or len(scores) != len(info['classes']):
+            raise ValueError('Invalid model scores')
+        predicted = info['classes'][int(np.argmax(scores))]['sign_id']
+        total[row.sign_id] += 1
+        correct[row.sign_id] += int(predicted == row.sign_id)
+        confidence.append(float(np.max(scores)))
+        result = recognize(items, info['run'], 'english', translate_output=False)
+        statuses[result['status']] += 1
+    print('VALIDATION ONLY - model:', info['run'], flush=True)
+    print(f"Unfiltered top-1: {sum(correct.values())}/{len(rows)} "
+          f"({100 * sum(correct.values()) / len(rows):.1f}%)", flush=True)
+    print('Decision counts:', dict(statuses), flush=True)
+    print(f"Confidence min/mean/max: {min(confidence):.3f} / {np.mean(confidence):.3f} / {max(confidence):.3f}", flush=True)
+    print('Threshold:', info.get('confidence_threshold', 0.8),
+          '| validation-calibrated:', info.get('validation_calibration', {}).get('calibrated', False), flush=True)
+    names = {entry['sign_id']: entry['gloss'] for entry in info['classes']}
+    print('Raw top-1 per sign:', ', '.join(f'{names[name]} {correct[name]}/{total[name]}'
+                                          for name in sorted(total)), flush=True)
+    print('Unfiltered scores are diagnostic guesses, not validated translations.', flush=True)
+
+
 def sample():
     table = manifest(MANIFESTS / (NAME + '.csv'))
     row = table[table.split.eq('test')].iloc[0]
@@ -204,7 +249,7 @@ def sample():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=('prepare', 'train', 'evaluate', 'sample'))
+    parser.add_argument('stage', choices=('prepare', 'train', 'evaluate', 'diagnose', 'sample'))
     parser.add_argument('--accept-research-license', action='store_true')
     args = parser.parse_args()
     try:
@@ -213,7 +258,7 @@ def main():
                 raise ValueError('Read the non-commercial research license first: ' + LICENSE)
             prepare()
         else:
-            {'train': train, 'evaluate': evaluate, 'sample': sample}[args.stage]()
+            {'train': train, 'evaluate': evaluate, 'diagnose': diagnose, 'sample': sample}[args.stage]()
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f'Hand2Ear stopped: {error}\n')
 

@@ -131,3 +131,42 @@ def test_sample_displays_windows_host_path(tmp_path, monkeypatch, capsys):
     text = capsys.readouterr().out
     assert 'Expected English word:' in text
     assert r'C:\Users\ayman\DarijaSign-\data\raw\asl-citizen\clips' in text
+
+
+def test_diagnostic_uses_only_validation_and_reports_rejections(tmp_path, monkeypatch, capsys):
+    from scripts.prepare_dataset import digest
+    from ai.recognition import inference, networks
+
+    path = tmp_path / 'demo.csv'
+    path.write_text('manifest', encoding='utf8')
+    rows = pd.DataFrame([
+        {'split': 'train', 'video_path': 'training', 'sign_id': 'a'},
+        {'split': 'val', 'video_path': 'validation-a', 'sign_id': 'a'},
+        {'split': 'val', 'video_path': 'validation-b', 'sign_id': 'b'},
+        {'split': 'test', 'video_path': 'held-out', 'sign_id': 'a'},
+    ])
+    info = {'run': 'demo', 'kind': 'cnn_lstm_transfer', 'source_language': 'english',
+            'dataset': 'demo', 'sha256': digest(path), 'dataset_sources': ['ASL-Citizen'],
+            'classes': [{'sign_id': 'a', 'gloss': 'hello'}, {'sign_id': 'b', 'gloss': 'no'}],
+            'confidence_threshold': 0.8, 'validation_calibration': {'calibrated': False}}
+    class Output:
+        def numpy(self):
+            return np.array([[0.6, 0.4]])
+    class Model:
+        def __call__(self, inputs, training=False):
+            return Output()
+    seen = []
+    monkeypatch.setattr(asl_demo, 'MANIFESTS', tmp_path)
+    monkeypatch.setattr(asl_demo, 'manifest', lambda _: rows)
+    monkeypatch.setattr(asl_demo, 'verify_sources', lambda table, raw: seen.extend(table.video_path))
+    monkeypatch.setattr(asl_demo, 'video_path', lambda name, raw: name)
+    monkeypatch.setattr(asl_demo, 'clip', lambda name, size, length: [(0, name), (1, name)])
+    monkeypatch.setattr(networks, 'encode', lambda items, kind: {'rgb': np.array([1.0])})
+    monkeypatch.setattr(inference, 'models', lambda: [info])
+    monkeypatch.setattr(inference, 'load', lambda run: (info, Model()))
+    monkeypatch.setattr(inference, 'recognize', lambda items, *args, **kwargs:
+                        {'status': 'no_sign' if items[0][1] == 'validation-b' else 'unknown'})
+    asl_demo.diagnose()
+    output = capsys.readouterr().out
+    assert seen == ['validation-a', 'validation-b']
+    assert '1/2 (50.0%)' in output and "'no_sign': 1" in output and "'unknown': 1" in output

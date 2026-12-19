@@ -34,6 +34,8 @@ Le modèle MobileNetV2–LSTM est entraîné sur la RTX 4060 locale. Aucun modè
 
 Le score de confiance est estimé sur un petit ensemble de validation ; les résultats sur de nouvelles personnes et le rejet de signes inconnus ne sont pas garantis. L’audio du navigateur dépend des voix et réglages du système. ElevenLabs reste facultatif ; sa clé doit être recréée dans `.env` si souhaité après la réinitialisation.
 
+Si tous les signes sont rejetés, `pipeline.cmd diagnose-asl` explique les refus sur la partition de validation : détection de main, seuil de confiance et exactitude brute. Il ne modifie ni le modèle, ni le seuil, ni les vidéos de test.
+
 ---
 
 ## Documentation historique DarijaSign
