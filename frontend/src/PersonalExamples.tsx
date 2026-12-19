@@ -4,8 +4,9 @@ import { api } from "./shared";
 type Sign = { sign_id: string; gloss: string; count: number };
 type Catalog = { signs: Sign[] };
 
-export default function PersonalExamples({ stream }: { stream: MediaStream | null }) {
+export default function PersonalExamples({ stream, autoOpen }: { stream: MediaStream | null; autoOpen: boolean }) {
   const [signs, setSigns] = useState<Sign[]>([]);
+  const [loading, setLoading] = useState(true);
   const [signId, setSignId] = useState("");
   const [clip, setClip] = useState<Blob | null>(null);
   const [preview, setPreview] = useState("");
@@ -14,12 +15,19 @@ export default function PersonalExamples({ stream }: { stream: MediaStream | nul
   const [message, setMessage] = useState("");
   const recorder = useRef<MediaRecorder | null>(null);
   const timer = useRef<number | null>(null);
+  const details = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    if (autoOpen && details.current) details.current.open = true;
+  }, [autoOpen]);
 
   useEffect(() => {
     api<Catalog>("examples").then(({ signs }) => {
       setSigns(signs);
       setSignId((current) => current || signs[0]?.sign_id || "");
-    }).catch(() => setSigns([]));
+    }).catch((error) => {
+      setMessage(error instanceof Error ? error.message : "Unable to load the ASL signs.");
+    }).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -100,11 +108,14 @@ export default function PersonalExamples({ stream }: { stream: MediaStream | nul
     }
   }
 
-  if (!signs.length) return null;
   const selected = signs.find((sign) => sign.sign_id === signId);
+  const total = signs.reduce((count, sign) => count + sign.count, 0);
   return (
-    <details className="personal-examples">
-      <summary>Improve recognition with my camera</summary>
+    <details className="personal-examples" ref={details}>
+      <summary>Record training examples · {total} saved</summary>
+      {loading && <p>Loading the available signs…</p>}
+      {!loading && !signs.length && <p>The ASL sign list is unavailable. Run <code>pipeline.cmd prepare-asl --accept-research-license</code>, then restart the app with <code>DarijaSign.cmd</code>.</p>}
+      {!!signs.length && <>
       <p>Record the same sign several times, with your hands and upper body visible. Try different lighting and positions. Clips stay on this computer and are used only after you run the personal training command.</p>
       <div className="personal-example-controls">
         <select aria-label="Sign to record" value={signId} disabled={recording || saving || !!clip}
@@ -122,6 +133,7 @@ export default function PersonalExamples({ stream }: { stream: MediaStream | nul
         <button onClick={() => { setClip(null); setMessage("Clip discarded."); }} disabled={saving}>Discard</button>
       </div>}
       {!stream && <small>Start the camera above to record examples.</small>}
+      </>}
       {message && <small role="status">{message}</small>}
     </details>
   );

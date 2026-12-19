@@ -408,6 +408,7 @@ export default function Live({ config }: { config: Config }) {
             </label>
           )}
         </div>
+        {mode === 0 && <PersonalExamples stream={stream} autoOpen={!health.live?.recognition} />}
         <div className="stats">
           <span>
             <Activity />
@@ -425,7 +426,6 @@ export default function Live({ config }: { config: Config }) {
             % <em>{health.live?.source_language === "english" ? "model score" : "confidence"}</em>
           </span>
         </div>
-        {mode === 0 && <PersonalExamples stream={stream} />}
       </section>
       <section className="card results">
         <div className="bar">
