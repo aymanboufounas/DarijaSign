@@ -55,5 +55,10 @@ def fit(train_x, train_y, validation_x, validation_y, classes):
     reference = classifier.predict_proba(scaler.transform(val_flat))
     if not np.isfinite(probability).all() or not np.allclose(probability, reference, atol=2e-4):
         raise ValueError("Keras landmark model does not match the fitted classifier")
-    calibration = validation_threshold(probability, validation_y)
+    # A 17-sign validation set has only a few clips per sign. The generic
+    # 90% / 20-clip target is too coarse here; live activation still requires
+    # at least 70% precision and sufficient raw accuracy.
+    calibration = validation_threshold(
+        probability, validation_y, min_precision=0.7, min_accepted=10
+    )
     return model, calibration

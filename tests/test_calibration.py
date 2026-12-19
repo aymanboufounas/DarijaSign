@@ -13,6 +13,17 @@ def test_calibration_uses_validation_precision_and_abstains():
     assert result["samples"] == 25
 
 
+def test_smaller_validation_set_can_reject_low_confidence_errors():
+    scores = [[0.9, 0.1]] * 10 + [[0.6, 0.4]] * 10
+    labels = [0] * 10 + [1] * 10
+    result = validation_threshold(scores, labels, min_precision=0.7, min_accepted=10)
+    assert result['calibrated']
+    assert result['threshold'] == 0.9
+    assert result['accepted'] == 10
+    assert result['precision'] == 1.0
+    assert result['samples'] == 20
+
+
 def test_calibration_falls_back_when_validation_is_too_small_or_inaccurate():
     result = validation_threshold([[0.6, 0.4]] * 3, [0, 0, 1])
     assert result["threshold"] == 0.8 and not result["calibrated"]
