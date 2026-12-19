@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ai.recognition import inference
 from backend import app
 from scripts import asl_demo
+from remotezip import RemoteIOError
 
 
 def fake_archive(path, signs=None):
@@ -58,6 +59,27 @@ def test_import_skips_unavailable_extra_signs(tmp_path, monkeypatch):
     table = pd.read_csv(asl_demo.prepare(tmp_path / 'raw', tmp_path / 'manifests',
                                         lambda *a, **k: zipfile.ZipFile(archive)))
     assert set(table.gloss) == set(selected.values())
+
+
+def test_import_retries_transient_remote_failure(tmp_path, monkeypatch):
+    archive = tmp_path / 'fixture.zip'
+    fake_archive(archive)
+    monkeypatch.setattr(asl_demo, 'probe', lambda path: (1.0, 30.0))
+    original = asl_demo.acquire_clip
+    calls, delays = [], []
+
+    def flaky(*args):
+        calls.append(args[1])
+        if len(calls) <= 2:
+            raise RemoteIOError('temporary DNS failure')
+        return original(*args)
+
+    monkeypatch.setattr(asl_demo, 'acquire_clip', flaky)
+    monkeypatch.setattr(asl_demo.time, 'sleep', delays.append)
+    asl_demo.prepare(tmp_path / 'raw', tmp_path / 'manifests',
+                     lambda *a, **k: zipfile.ZipFile(archive))
+    assert calls[:3] == [calls[0]] * 3
+    assert delays == [2, 4]
 
 
 def test_import_skips_extra_sign_with_unreadable_videos(tmp_path, monkeypatch):

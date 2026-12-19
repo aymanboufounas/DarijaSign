@@ -5,6 +5,7 @@ import io
 import json
 import ntpath
 import os
+import time
 import zlib
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -12,7 +13,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import pandas as pd
 import numpy as np
-from remotezip import RemoteZip
+from remotezip import RemoteIOError, RemoteZip
 
 from ai.preprocessing.corpus import MANIFESTS, RAW
 from ai.training.run import RUNS
@@ -132,7 +133,20 @@ def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
         catalog, skipped = [], 0
         for index, (split, filename, signer, sign, member, info) in enumerate(selected, 1):
             path = folder / filename
-            acquire_clip(archive, member, info, path)
+            for attempt in range(4):
+                try:
+                    acquire_clip(archive, member, info, path)
+                    break
+                except RemoteIOError as exc:
+                    if attempt == 3:
+                        raise OSError(
+                            f'ASL download interrupted at {index}/{len(selected)}. '
+                            'Check the network and rerun prepare-asl; verified clips are reused.'
+                        ) from exc
+                    delay = 2 ** (attempt + 1)
+                    print(f'ASL network interruption at {index}/{len(selected)}; '
+                          f'retrying in {delay}s ({attempt + 1}/3).', flush=True)
+                    time.sleep(delay)
             try:
                 duration, fps = probe(path)
                 if not 1 / fps < duration <= 12:
