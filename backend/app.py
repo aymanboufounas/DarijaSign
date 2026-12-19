@@ -119,7 +119,8 @@ def live_health():
         if "KArSL-502-Arabic-not-Moroccan" in info.get("dataset_sources", []):
             scope = "Démo KArSL : langue des signes arabe, non marocaine."
         elif source_language == "english":
-            scope = "Experimental ASL demo: five signs. Predictions can be wrong."
+            count = len(info.get("classes", []))
+            scope = f"Experimental ASL demo: {count} isolated signs. Predictions can be wrong."
             calibration = info.get("validation_calibration", {})
             if calibration and not calibration.get("calibrated", False):
                 scope += " Model scores are not calibrated."
@@ -135,7 +136,7 @@ def live_health():
             "recognition_scope": scope,
             "source_language": source_language,
             "languages": languages,
-            "darija_engine": "keras_transformer" if darija_revision else "five_sign_demo",
+            "darija_engine": "keras_transformer" if darija_revision else "gloss_dictionary",
         },
         "speech": speech.configured(),
         "voices": list(speech.voices()),

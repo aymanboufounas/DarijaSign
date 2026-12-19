@@ -13,11 +13,12 @@ from backend import app
 from scripts import asl_demo
 
 
-def fake_archive(path):
+def fake_archive(path, signs=None):
+    signs = asl_demo.SIGNS if signs is None else signs
     with zipfile.ZipFile(path, 'w') as archive:
         for split, signers in [('train', range(8)), ('val', range(8, 10)), ('test', range(10, 12))]:
             rows = []
-            for sign in asl_demo.SIGNS:
+            for sign in signs:
                 for person in signers:
                     name = f'{person}-{sign}.mp4'
                     archive.writestr('ASL_Citizen/videos/' + name, name.encode())
@@ -36,7 +37,7 @@ def test_import_preserves_participant_splits_and_existing_files(tmp_path, monkey
     opener = lambda *args, **kwargs: zipfile.ZipFile(archive)
     path = asl_demo.prepare(raw, output, opener)
     table = pd.read_csv(path, keep_default_na=False)
-    assert len(table) == 60
+    assert len(table) == 12 * len(asl_demo.SIGNS)
     assert table.groupby('signer_id').split.nunique().max() == 1
     assert set(table.gloss) == set(asl_demo.SIGNS.values())
     assert table.dataset_source.eq('ASL-Citizen').all()
@@ -47,6 +48,27 @@ def test_import_preserves_participant_splits_and_existing_files(tmp_path, monkey
     with pytest.raises(ValueError, match='differs'):
         asl_demo.prepare(raw, output, opener)
     assert first.read_bytes() == b'modified'
+
+
+def test_import_skips_unavailable_extra_signs(tmp_path, monkeypatch):
+    archive = tmp_path / 'fixture.zip'
+    selected = {**asl_demo.CORE_SIGNS, 'PLEASE': 'please'}
+    fake_archive(archive, selected)
+    monkeypatch.setattr(asl_demo, 'probe', lambda path: (1.0, 30.0))
+    table = pd.read_csv(asl_demo.prepare(tmp_path / 'raw', tmp_path / 'manifests',
+                                        lambda *a, **k: zipfile.ZipFile(archive)))
+    assert set(table.gloss) == set(selected.values())
+
+
+def test_import_skips_extra_sign_with_unreadable_videos(tmp_path, monkeypatch):
+    archive = tmp_path / 'fixture.zip'
+    fake_archive(archive)
+    monkeypatch.setattr(asl_demo, 'probe', lambda path: (
+        (22.0 if path.name in {f'{person}-PLEASE.mp4' for person in range(4)} else 1.0), 30.0))
+    table = pd.read_csv(asl_demo.prepare(tmp_path / 'raw', tmp_path / 'manifests',
+                                        lambda *a, **k: zipfile.ZipFile(archive)))
+    assert 'please' not in set(table.gloss)
+    assert 'water' in set(table.gloss)
 
 
 def test_download_requires_explicit_research_license(monkeypatch):
@@ -65,7 +87,7 @@ def test_invalid_duration_is_skipped_without_losing_split_integrity(tmp_path, mo
     monkeypatch.setattr(asl_demo, 'probe', lambda path: (22.0 if path.name == '7-HELLO.mp4' else 1.0, 30.0))
     path = asl_demo.prepare(raw, tmp_path / 'manifests', lambda *a, **k: zipfile.ZipFile(archive))
     data = pd.read_csv(path, keep_default_na=False)
-    assert len(data) == 59
+    assert len(data) == 12 * len(asl_demo.SIGNS) - 1
     assert '7-HELLO.mp4' not in set(data.video_path.str.rsplit('/', n=1).str[-1])
     assert data.groupby('signer_id').split.nunique().max() == 1
 
@@ -87,15 +109,17 @@ def test_english_recognition_does_not_use_arabic_translator(monkeypatch):
     english = inference.recognize(items, 'run', 'english')
     assert english['translation'] == 'hello' and english['translation_status'] == 'ok'
     other = inference.recognize(items, 'run', 'darija')
-    assert other['translation'] is None and other['translation_status'] == 'untrained'
+    assert other['translation'] == 'سلام' and other['translation_engine'] == 'gloss_dictionary'
 
 
 def test_health_exposes_english_without_a_translation_model(monkeypatch):
     monkeypatch.setattr(app, 'defaults', lambda: {'visual': 'asl', 'version': 'v1'})
     monkeypatch.setattr(app, 'models', lambda: [{'run': 'asl', 'source_language': 'english',
-                                                'dataset_sources': ['ASL-Citizen']}])
+                                                'dataset_sources': ['ASL-Citizen'],
+                                                'classes': [{'sign_id': 'asl_hello'}, {'sign_id': 'asl_no'}]}])
     live = app.live_health()['live']
-    assert live['languages'] == ['english'] and 'ASL' in live['recognition_scope']
+    assert live['languages'] == ['english', 'darija']
+    assert '2 isolated signs' in live['recognition_scope']
 
 
 def test_english_camera_waits_for_a_longer_sign_window(monkeypatch):

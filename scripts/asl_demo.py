@@ -1,4 +1,4 @@
-"""Prepare five isolated ASL signs and train an English-output model locally."""
+"""Prepare common isolated ASL signs and train an English-output model locally."""
 
 import argparse
 import io
@@ -24,8 +24,15 @@ from vision.acquisition import clip, probe
 URL = 'https://download.microsoft.com/download/b/8/8/b88c0bae-e6c1-43e1-8726-98cf5af36ca4/ASL_Citizen.zip'
 LICENSE = 'https://www.microsoft.com/en-us/research/project/asl-citizen/dataset-license/'
 SOURCE = 'ASL-Citizen'
-SIGNS = {'HELLO': 'hello', 'THANKYOU': 'thank you', 'YES': 'yes', 'NO': 'no', 'HELP': 'help'}
-NAME = 'asl_citizen_five_v1'
+CORE_SIGNS = {'HELLO': 'hello', 'THANKYOU': 'thank you', 'YES': 'yes', 'NO': 'no', 'HELP': 'help'}
+EXTRA_SIGNS = {
+    'PLEASE': 'please', 'SORRY': 'sorry', 'WATER': 'water', 'FOOD': 'food',
+    'EAT': 'eat', 'DRINK': 'drink', 'HOME': 'home', 'FAMILY': 'family',
+    'FRIEND': 'friend', 'GOOD': 'good', 'BAD': 'bad', 'LOVE': 'love',
+    'STOP': 'stop', 'GO': 'go', 'COME': 'come',
+}
+SIGNS = {**CORE_SIGNS, **EXTRA_SIGNS}
+NAME = 'asl_citizen_everyday_v1'
 MAX_VIDEO_BYTES = 30 * 1024 * 1024
 
 
@@ -49,17 +56,25 @@ def rows_from_archive(archive):
             rows.append((split, filename, signer, gloss, member, info))
     if len({row[1] for row in rows}) != len(rows):
         raise ValueError('Duplicate ASL Citizen video across partitions')
-    for split in ('train', 'val', 'test'):
-        for sign in SIGNS:
-            signers = {row[2] for row in rows if row[0] == split and row[3] == sign}
-            if len(signers) < (8 if split == 'train' else 2):
-                raise ValueError(f'Insufficient ASL Citizen participants for {split}: {sign}')
+    selected = {}
+    for sign, gloss in SIGNS.items():
+        sufficient = all(
+            len({row[2] for row in rows if row[0] == split and row[3] == sign})
+            >= (8 if split == 'train' else 2)
+            for split in ('train', 'val', 'test')
+        )
+        if not sufficient and sign in CORE_SIGNS:
+            raise ValueError(f'Insufficient ASL Citizen participants for {sign}')
+        if sufficient:
+            selected[sign] = gloss
+    if not any(sign in selected for sign in EXTRA_SIGNS):
+        raise ValueError('No additional everyday ASL signs have enough participants')
     signer_splits = {}
     for split, _, signer, _, _, _ in rows:
         if signer in signer_splits and signer_splits[signer] != split:
             raise ValueError('ASL Citizen participant present in multiple partitions')
         signer_splits[signer] = split
-    return rows
+    return [row for row in rows if row[3] in selected], selected
 
 
 def crc32(path):
@@ -108,7 +123,10 @@ def acquire_clip(archive, member, info, path):
 def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
     folder = raw / 'asl-citizen' / 'clips'
     with archive_class(URL, timeout=60) as archive:
-        selected = rows_from_archive(archive)
+        selected, signs = rows_from_archive(archive)
+        skipped_signs = [gloss for sign, gloss in EXTRA_SIGNS.items() if sign not in signs]
+        if skipped_signs:
+            print('Unavailable signs skipped:', ', '.join(skipped_signs), flush=True)
         size = sum(row[5].file_size for row in selected)
         print(f'ASL Citizen: {len(selected)} videos, approximately {size / 1024**2:.0f} MiB extracted.', flush=True)
         catalog, skipped = [], 0
@@ -124,7 +142,7 @@ def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
                 print(f'Skipped an unreadable or too-long {sign} video ({split}).', flush=True)
                 continue
             catalog.append(dict(video_path=path.resolve().relative_to(raw.resolve()).as_posix(),
-                                sign_id='asl_' + sign.lower(), gloss=SIGNS[sign],
+                                sign_id='asl_' + sign.lower(), gloss=signs[sign],
                                 arabic_label='', darija_label='', signer_id=signer,
                                 dataset_source=SOURCE, split=split, sha256=digest(path),
                                 duration=duration, fps=fps))
@@ -134,11 +152,19 @@ def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
     if not catalog:
         raise ValueError('No readable ASL videos')
     valid = pd.DataFrame(catalog)
+    ready = {}
     for split in ('train', 'val', 'test'):
-        for sign in SIGNS:
+        for sign, gloss in signs.items():
             group = valid[(valid.split == split) & (valid.sign_id == 'asl_' + sign.lower())]
-            if group.signer_id.nunique() < (5 if split == 'train' else 2):
-                raise ValueError(f'Insufficient valid ASL signers for {split}: {sign}')
+            ready.setdefault(sign, True)
+            ready[sign] &= group.signer_id.nunique() >= (5 if split == 'train' else 2)
+    for sign in CORE_SIGNS:
+        if not ready[sign]:
+            raise ValueError(f'Insufficient valid ASL signers for {sign}')
+    signs = {sign: gloss for sign, gloss in signs.items() if ready[sign]}
+    if not any(sign in signs for sign in EXTRA_SIGNS):
+        raise ValueError('No additional everyday ASL signs have enough valid videos')
+    valid = valid[valid.sign_id.isin({'asl_' + sign.lower() for sign in signs})]
     output.mkdir(parents=True, exist_ok=True)
     destination = output / (NAME + '.csv')
     with TemporaryDirectory(dir=output) as temporary:
@@ -151,7 +177,7 @@ def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
         else:
             candidate.replace(destination)
     print('ASL participant-independent splits:', table.groupby('split').size().to_dict(), flush=True)
-    print('Words:', ', '.join(SIGNS.values()), flush=True)
+    print('Words:', ', '.join(signs.values()), flush=True)
     return destination
 
 

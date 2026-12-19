@@ -1,6 +1,6 @@
 # Hand2Ear · ASL English demo
 
-La démonstration reconnaît cinq signes isolés d’ASL : **hello, thank you, yes, no, help**. Elle affiche l’anglais et peut traduire la glose en darija, puis la lire automatiquement. Une suite de signes reconnus n’est pas une traduction fiable de phrases continues.
+La démonstration prépare jusqu’à vingt signes isolés d’ASL : **hello, thank you, yes, no, help, please, sorry, water, food, eat, drink, home, family, friend, good, bad, love, stop, go, come**. Les nouveaux signes sont retenus seulement si ASL Citizen contient assez de signataires dans chaque partition ; la préparation affiche la liste effectivement retenue. L’application affiche l’anglais et peut traduire la glose en darija, puis la lire automatiquement. Une suite de signes reconnus n’est pas une traduction fiable de phrases continues.
 
 ## Ajouter la traduction anglais → darija
 
@@ -20,7 +20,7 @@ DarijaSign.cmd
 
 Dans l’application, choisir **Darija**, puis **Video** ou **Camera** et activer **Speak each recognized translation automatically**. L’audio automatique et le bouton **Écouter** utilisent ElevenLabs. Placer la clé dans `ELEVENLABS_API_KEY` du fichier local `.env`, puis redémarrer `DarijaSign.cmd`. La voix est désactivée sans clé. Vérifier la prononciation de la darija avec la voix choisie.
 
-Avant l’entraînement du Transformer, seules les cinq gloses ASL ont une traduction de démonstration par dictionnaire, explicitement indiquée dans l’interface. Ce n’est pas le modèle NLP. Une fois entraîné, le modèle Keras est chargé automatiquement et remplace ce comportement lorsque sa sortie est exploitable ; si le modèle ne fonctionne pas, le dictionnaire sert de secours pour ces cinq mots uniquement. Le modèle de reconnaissance ASL reste expérimental et peut rejeter ou mal reconnaître un signe.
+Avant l’entraînement du Transformer, les gloses ASL listées ci-dessus ont une traduction de démonstration par dictionnaire, explicitement indiquée dans l’interface. Ce n’est pas le modèle NLP. Une fois entraîné, le modèle Keras est chargé automatiquement et remplace ce comportement lorsque sa sortie est exploitable ; si le modèle ne fonctionne pas, le dictionnaire sert de secours pour ces mots uniquement. Le modèle de reconnaissance ASL reste expérimental et peut rejeter ou mal reconnaître un signe.
 
 ## 1. Réinitialiser l’ancien environnement sur Windows
 
@@ -37,7 +37,7 @@ Si Docker Desktop ne démarre pas, le fermer complètement puis utiliser `cleanu
 
 ## 2. Préparer et entraîner la démo ASL
 
-Cette version sélectionne les cinq signes dans [ASL Citizen de Microsoft Research](https://www.microsoft.com/en-us/research/project/asl-citizen/), sans télécharger l’archive complète de 42,8 Go. L’échantillon représente environ 82 MiB de vidéos avant les contrôles. Les images Docker, dépendances, poids et modèles nécessitent de l’espace supplémentaire. Les partitions officielles séparent les participants d’entraînement, de validation et de test.
+Cette version sélectionne jusqu’à vingt signes dans [ASL Citizen de Microsoft Research](https://www.microsoft.com/en-us/research/project/asl-citizen/), sans télécharger l’archive complète de 42,8 Go. Les vidéos supplémentaires demandent plus d’espace disque et un nouvel entraînement. Les vidéos des cinq signes précédents sont réutilisées si elles sont déjà présentes et intactes. Les partitions officielles séparent les participants d’entraînement, de validation et de test.
 
 La [licence ASL Citizen](https://www.microsoft.com/en-us/research/project/asl-citizen/dataset-license/) permet uniquement la recherche non commerciale et interdit la redistribution des données. Après l’avoir lue et acceptée, exécuter chaque commande depuis CMD à la racine du dépôt :
 
@@ -50,7 +50,7 @@ pipeline.cmd sample-asl
 DarijaSign.cmd
 ```
 
-Le modèle MobileNetV2–LSTM est entraîné sur la RTX 4060 locale. Aucun modèle entraîné n’est fourni avec le code. `evaluate-asl` mesure le résultat sur des personnes absentes de l’entraînement, et `sample-asl` indique un fichier de test pour chacun des cinq signes avec son mot attendu. Dans l’application, choisir **Video** et ces fichiers avant d’essayer la caméra : cela permet de distinguer une erreur du modèle d’une différence entre les vidéos d’entraînement et la webcam. Le modèle temporel a besoin de plusieurs images et ne prédit pas à partir d’une seule photo. Si la préparation réseau est interrompue, relancer la même commande : les vidéos déjà téléchargées et vérifiées sont réutilisées.
+Le modèle MobileNetV2–LSTM est entraîné sur la RTX 4060 locale. L’ancien modèle à cinq signes reste sur le disque mais ne connaît pas les nouveaux mots : `train-asl` crée un nouveau modèle pour le nouveau manifeste. Aucun modèle entraîné n’est fourni avec le code. `evaluate-asl` mesure le résultat sur des personnes absentes de l’entraînement, et `sample-asl` indique un fichier de test par signe retenu avec son mot attendu. Dans l’application, choisir **Video** et ces fichiers avant d’essayer la caméra : cela permet de distinguer une erreur du modèle d’une différence entre les vidéos d’entraînement et la webcam. Le modèle temporel a besoin de plusieurs images et ne prédit pas à partir d’une seule photo. Si la préparation réseau est interrompue, relancer la même commande : les vidéos déjà téléchargées et vérifiées sont réutilisées.
 
 Le score de confiance est estimé sur un petit ensemble de validation ; les résultats sur de nouvelles personnes et le rejet de signes inconnus ne sont pas garantis. L’audio du navigateur dépend des voix et réglages du système. ElevenLabs reste facultatif ; sa clé doit être recréée dans `.env` si souhaité après la réinitialisation.
 

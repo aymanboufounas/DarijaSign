@@ -1,4 +1,4 @@
-"""English-to-Darija inference, plus a transparent five-sign demo fallback."""
+"""English-to-Darija inference, plus a transparent isolated-gloss fallback."""
 import logging
 import threading
 from functools import lru_cache
@@ -16,6 +16,21 @@ DEMO_GLOSSES = {
     "yes": "إيه",
     "no": "لا",
     "help": "مساعدة",
+    "please": "عافاك",
+    "sorry": "سمح ليا",
+    "water": "الما",
+    "food": "الماكلة",
+    "eat": "كول",
+    "drink": "شرب",
+    "home": "الدار",
+    "family": "العائلة",
+    "friend": "صاحبي",
+    "good": "مزيان",
+    "bad": "خايب",
+    "love": "الحب",
+    "stop": "وقف",
+    "go": "سير",
+    "come": "آجي",
 }
 _lock = threading.RLock()
 
@@ -69,5 +84,5 @@ def translate_english(text, allow_demo=True):
             logging.getLogger(__name__).warning("Darija model unavailable: %s", type(exc).__name__)
     demo = DEMO_GLOSSES.get(nz.key_english(text)) if allow_demo else None
     if demo:
-        return {"status": "ok", "english": text, "arab": demo, "engine": "five_sign_demo"}
+        return {"status": "ok", "english": text, "arab": demo, "engine": "gloss_dictionary"}
     return {"status": "untrained" if not key else "unavailable", "english": text}
