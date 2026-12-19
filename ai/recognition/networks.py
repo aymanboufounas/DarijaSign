@@ -27,19 +27,24 @@ def encode(items, kind):
     return inputs
 
 
-def landmark_linear(classes, mean=None, scale=None):
+def landmark_linear(classes, mean=None, scale=None, bins=STEPS):
     """A small, explicitly float32 Keras classifier over normalized landmarks."""
     from keras import Model
     from keras import layers as L
 
-    size = STEPS * DIM
+    if bins not in (4, 8, STEPS):
+        raise ValueError("Invalid landmark time resolution")
+    size = bins * DIM
     mean = np.zeros(size, dtype="float32") if mean is None else np.asarray(mean, dtype="float32")
     scale = np.ones(size, dtype="float32") if scale is None else np.asarray(scale, dtype="float32")
     if (mean.shape != (size,) or scale.shape != (size,)
             or not np.isfinite(mean).all() or not np.isfinite(scale).all() or (scale <= 0).any()):
         raise ValueError("Paramètres de normalisation invalides")
     points = L.Input((STEPS, DIM), name="points", dtype="float32")
-    flat = L.Flatten(dtype="float32")(points)
+    temporal = (points if bins == STEPS else
+                L.AveragePooling1D(pool_size=STEPS // bins, strides=STEPS // bins,
+                                   dtype="float32")(points))
+    flat = L.Flatten(dtype="float32")(temporal)
     normalized = L.Normalization(axis=-1, mean=mean, variance=scale ** 2, dtype="float32")(flat)
     output = L.Dense(classes, activation="softmax", name="classification", dtype="float32")(normalized)
     return Model({"points": points}, output, name="asl_landmarks")

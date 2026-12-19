@@ -54,3 +54,10 @@ def test_poor_heldout_report_prevents_live_selection(tmp_path, monkeypatch):
     monkeypatch.setattr(inference, '_load', lambda run, revision: (
         next(item for item in (newer, older) if item['run'] == run), object()))
     assert inference.defaults()['visual'] == 'older'
+
+
+def test_expanded_asl_model_waits_for_heldout_evaluation(tmp_path, monkeypatch):
+    expanded = asl('expanded', 0.7, 14, 0.8)
+    expanded['classes'] *= 6
+    monkeypatch.setattr(inference, 'RUNS', tmp_path)
+    assert not inference._heldout_usable(expanded)

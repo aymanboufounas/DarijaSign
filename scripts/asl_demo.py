@@ -230,8 +230,8 @@ def train():
 
 def train_landmarks():
     """Train a new model using train/validation clips; do not open the test clips."""
-    from ai.computer_vision.landmarks import N
-    from ai.recognition.networks import encode
+    from ai.computer_vision.landmarks import DIM, N
+    from ai.recognition.networks import STEPS, encode
     from ai.training.asl_landmarks import fit
     from ai.training.device import configure
 
@@ -242,7 +242,7 @@ def train_landmarks():
     if not table.dataset_source.eq(SOURCE).all() or split_protocol(table) != 'signer_independent':
         raise ValueError('ASL Citizen with signer-independent splits is required')
     checksum = digest(path)
-    run = 'hand2ear_landmarks_' + checksum[:16] + '_v2'
+    run = 'hand2ear_landmarks_' + checksum[:16] + '_v3'
     destination = RUNS / run
     completed = destination / 'complete.json'
     if completed.is_file():
@@ -260,18 +260,32 @@ def train_landmarks():
     catalog = label_catalog(table)
     labels = {entry['sign_id']: i for i, entry in enumerate(catalog)}
     configure()
-    features, targets, splits, groups = [], [], [], []
-    print('Extracting body and hand landmarks from train/validation videos only...', flush=True)
-    for index, row in enumerate(source.itertuples(index=False), 1):
-        items = clip(video_path(row.video_path, RAW), 256, 12)
-        features.append(encode(items, 'asl_landmarks')['points'])
-        targets.append(labels[row.sign_id])
-        splits.append(row.split)
-        groups.append(row.signer_id)
-        if index % 10 == 0 or index == len(source):
-            print(f'Landmark videos: {index}/{len(source)}', flush=True)
-    features = np.stack(features)
-    targets, splits, groups = np.asarray(targets), np.asarray(splits), np.asarray(groups)
+    targets = source.sign_id.map(labels).to_numpy()
+    splits, groups = source.split.to_numpy(), source.signer_id.to_numpy()
+    cache = RAW / 'asl-citizen' / ('landmarks_' + checksum[:16] + '.npz')
+    if cache.is_file():
+        with np.load(cache, allow_pickle=False) as stored:
+            features = stored['features']
+        if features.shape != (len(source), STEPS, DIM) or not np.isfinite(features).all():
+            raise ValueError('Cached ASL landmarks are invalid; remove the cache file and retry')
+        print('Reusing extracted ASL train/validation landmarks.', flush=True)
+    else:
+        features = []
+        print('Extracting body and hand landmarks from train/validation videos only...', flush=True)
+        for index, row in enumerate(source.itertuples(index=False), 1):
+            items = clip(video_path(row.video_path, RAW), 256, 12)
+            features.append(encode(items, 'asl_landmarks')['points'])
+            if index % 10 == 0 or index == len(source):
+                print(f'Landmark videos: {index}/{len(source)}', flush=True)
+        features = np.stack(features)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=cache.parent, suffix='.npz', delete=False) as temporary:
+            candidate = Path(temporary.name)
+            np.savez_compressed(temporary, features=features)
+        try:
+            candidate.replace(cache)
+        finally:
+            candidate.unlink(missing_ok=True)
     training, validation = splits == 'train', splits == 'val'
     val_hands = features[validation, :, 3 * N + 33:3 * N + 75].any(axis=(1, 2))
     if not val_hands.any():
@@ -281,6 +295,11 @@ def train_landmarks():
                              len(catalog), train_groups=groups[training])
     print('Validation (known signs; not the test set):', calibration, flush=True)
     print('Validation videos without hand landmarks:', int((~val_hands).sum()), flush=True)
+    if (calibration.get('feature_bins') == STEPS and calibration.get('regularization_c') == 1.0
+            and (RUNS / ('hand2ear_landmarks_' + checksum[:16] + '_v2') / 'complete.json').is_file()):
+        print('No training-side improvement over the existing landmark model; '
+              'no duplicate model was saved.', flush=True)
+        return
     from ai.recognition.calibration import ready_for_live
     if not ready_for_live({'source_language': 'english', 'dataset_sources': [SOURCE],
                            'validation_calibration': calibration}):
@@ -294,7 +313,7 @@ def train_landmarks():
         info = dict(run=run, kind='asl_landmarks', dataset=NAME, sha256=checksum,
                     file=model_file.name, checksum=digest(model_file), source_language='english',
                     dataset_sources=[SOURCE], split_protocol='signer_independent', classes=catalog,
-                    feature_version='shoulder_normalized_v1', training_algorithm='logistic_regression_group_cv',
+                    feature_version='shoulder_normalized_v1', training_algorithm='logistic_regression_temporal_pool_cv',
                     confidence_threshold=calibration['threshold'], validation_calibration=calibration,
                     validation_no_hand=int((~val_hands).sum()))
         (stage / 'complete.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf8')

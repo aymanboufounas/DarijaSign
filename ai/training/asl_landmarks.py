@@ -28,10 +28,12 @@ def fit(train_x, train_y, validation_x, validation_y, classes, train_groups=None
             or classes < 2 or set(train_y) != set(range(classes))
             or (validation_y < 0).any() or (validation_y >= classes).any()):
         raise ValueError("Invalid landmark training or validation features")
-    train_flat = train_x.reshape(len(train_x), -1)
-    val_flat = validation_x.reshape(len(validation_x), -1)
-    strength = 1.0
+    def project(values, bins):
+        return values.reshape(len(values), bins, STEPS // bins, DIM).mean(axis=2).reshape(len(values), -1)
+
+    bins, strength = STEPS, 1.0
     cv_accuracy = None
+    baseline_accuracy = None
     if train_groups is not None:
         groups = np.asarray(train_groups)
         if groups.shape != (len(train_y),) or len(np.unique(groups)) < 3:
@@ -39,7 +41,7 @@ def fit(train_x, train_y, validation_x, validation_y, classes, train_groups=None
         folds = None
         for count in (3, 2):
             candidate_folds = list(StratifiedGroupKFold(n_splits=count, shuffle=True, random_state=42)
-                                   .split(train_flat, train_y, groups))
+                                   .split(train_x, train_y, groups))
             if all(set(train_y[fit_ids]) == set(range(classes))
                    for fit_ids, _ in candidate_folds):
                 folds = candidate_folds
@@ -47,25 +49,35 @@ def fit(train_x, train_y, validation_x, validation_y, classes, train_groups=None
         if folds is None:
             raise ValueError("Signer-separated folds cannot cover every ASL sign")
         scores = []
-        for candidate in (0.01, 0.1, 1.0):
-            predicted = np.full(len(train_y), -1, dtype=int)
-            for fit_ids, held_ids in folds:
-                fold_scaler = StandardScaler().fit(train_flat[fit_ids])
-                fold_classifier = LogisticRegression(C=candidate, max_iter=1000, random_state=42)
-                try:
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("error", ConvergenceWarning)
-                        fold_classifier.fit(fold_scaler.transform(train_flat[fit_ids]), train_y[fit_ids])
-                except ConvergenceWarning:
-                    break
-                predicted[held_ids] = fold_classifier.predict(fold_scaler.transform(train_flat[held_ids]))
-            scores.append(float('-inf') if (predicted < 0).any()
-                          else balanced_accuracy_score(train_y, predicted))
-        if not np.isfinite(scores).any():
+        for candidate_bins in (STEPS, 8, 4):
+            candidate_flat = project(train_x, candidate_bins)
+            for candidate_c in (0.01, 0.1, 1.0):
+                predicted = np.full(len(train_y), -1, dtype=int)
+                for fit_ids, held_ids in folds:
+                    fold_scaler = StandardScaler().fit(candidate_flat[fit_ids])
+                    fold_classifier = LogisticRegression(C=candidate_c, max_iter=1000, random_state=42)
+                    try:
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("error", ConvergenceWarning)
+                            fold_classifier.fit(fold_scaler.transform(candidate_flat[fit_ids]), train_y[fit_ids])
+                    except ConvergenceWarning:
+                        break
+                    predicted[held_ids] = fold_classifier.predict(fold_scaler.transform(candidate_flat[held_ids]))
+                score = (float('-inf') if (predicted < 0).any()
+                         else float(balanced_accuracy_score(train_y, predicted)))
+                scores.append((score, candidate_bins, candidate_c))
+        if not any(np.isfinite(row[0]) for row in scores):
             raise ValueError("No ASL regularization setting converged")
-        best = int(np.argmax(scores))
-        strength = (0.01, 0.1, 1.0)[best]
-        cv_accuracy = float(scores[best])
+        baseline_accuracy = next(score for score, candidate_bins, candidate_c in scores
+                                 if candidate_bins == STEPS and candidate_c == 1.0)
+        best_score, best_bins, best_c = max(scores, key=lambda row: row[0])
+        if not np.isfinite(baseline_accuracy) or best_score >= baseline_accuracy + 0.02:
+            bins, strength = best_bins, best_c
+            cv_accuracy = best_score
+        else:
+            cv_accuracy = baseline_accuracy
+    train_flat = project(train_x, bins)
+    val_flat = project(validation_x, bins)
     scaler = StandardScaler().fit(train_flat)
     classifier = LogisticRegression(C=strength, max_iter=1000, random_state=42)
     try:
@@ -82,7 +94,7 @@ def fit(train_x, train_y, validation_x, validation_y, classes, train_groups=None
         # give the same two-class softmax probabilities.
         weights = np.concatenate([-weights / 2, weights / 2], axis=1)
         bias = np.concatenate([-bias / 2, bias / 2])
-    model = landmark_linear(classes, scaler.mean_, scaler.scale_)
+    model = landmark_linear(classes, scaler.mean_, scaler.scale_, bins=bins)
     model.get_layer("classification").set_weights(
         [weights.astype("float32"), bias.astype("float32")]
     )
@@ -101,5 +113,9 @@ def fit(train_x, train_y, validation_x, validation_y, classes, train_groups=None
     )
     if cv_accuracy is not None:
         calibration["train_group_cv_accuracy"] = cv_accuracy
+        calibration["baseline_group_cv_accuracy"] = (
+            baseline_accuracy if np.isfinite(baseline_accuracy) else None
+        )
         calibration["regularization_c"] = strength
+        calibration["feature_bins"] = bins
     return model, calibration

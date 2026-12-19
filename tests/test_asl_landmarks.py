@@ -49,6 +49,27 @@ def test_regularization_is_chosen_from_training_signers_only():
     assert model.output_shape[-1] == 3
 
 
+def test_temporal_pooling_export_matches_numpy(tmp_path):
+    import keras
+
+    rng = np.random.default_rng(13)
+    x = rng.normal(size=(2, networks.STEPS, DIM)).astype('float32')
+    weights = rng.normal(scale=0.02, size=(4 * DIM, 3)).astype('float32')
+    bias = rng.normal(scale=0.02, size=3).astype('float32')
+    model = networks.landmark_linear(3, bins=4)
+    model.get_layer('classification').set_weights([weights, bias])
+    result = model({'points': x}, training=False).numpy()
+    pooled = x.reshape(2, 4, 4, DIM).mean(axis=2).reshape(2, -1)
+    logits = pooled @ weights + bias
+    expected = np.exp(logits - logits.max(axis=1, keepdims=True))
+    expected /= expected.sum(axis=1, keepdims=True)
+    assert np.allclose(result, expected, atol=1e-5)
+    path = tmp_path / 'pooled.keras'
+    model.save(path)
+    loaded = keras.models.load_model(path, compile=False)
+    assert np.allclose(loaded({'points': x}, training=False).numpy(), expected, atol=1e-5)
+
+
 def test_landmark_model_rejects_absent_hands(monkeypatch):
     meta = {'kind': 'asl_landmarks', 'source_language': 'english', 'classes': [
         {'sign_id': 'asl_hello', 'gloss': 'hello'}, {'sign_id': 'asl_no', 'gloss': 'no'}]}
@@ -106,6 +127,10 @@ def test_training_uses_no_test_clips_and_keeps_existing_model(tmp_path, monkeypa
     else:
         with pytest.raises(ValueError, match='too weak'):
             asl_demo.train_landmarks()
+        count = len(decoded)
+        with pytest.raises(ValueError, match='too weak'):
+            asl_demo.train_landmarks()
+        assert len(decoded) == count
         assert not list(runs.glob('hand2ear_landmarks_*'))
     assert set(checked) == {'train', 'val'} and all('test' not in p for p in decoded)
     assert (old / 'recognition.keras').read_bytes() == b'old'

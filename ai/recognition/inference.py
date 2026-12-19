@@ -108,7 +108,9 @@ def _heldout_usable(info):
         return True
     report = RUNS / info["run"] / "metrics.json"
     if not report.exists():
-        return True
+        # Expanded vocabularies must be measured on held-out signers before
+        # they are offered as live recognition models.
+        return len(info.get("classes", [])) <= 5
     try:
         metrics = json.loads(report.read_text(encoding="utf8"))
         accuracy = float(metrics["accuracy"])
