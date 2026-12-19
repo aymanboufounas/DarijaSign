@@ -3,6 +3,21 @@
 import numpy as np
 
 
+def ready_for_live(info):
+    """Require validation evidence before automatically serving an ASL model."""
+    if info.get("source_language") != "english" or "ASL-Citizen" not in info.get("dataset_sources", []):
+        return True
+    calibration = info.get("validation_calibration") or {}
+    try:
+        accuracy = float(calibration["top1_accuracy"])
+        accepted = int(calibration["accepted"])
+        precision = float(calibration["precision"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (np.isfinite(accuracy) and np.isfinite(precision)
+            and accuracy >= 0.5 and accepted >= 5 and precision >= 0.7)
+
+
 def validation_threshold(scores, labels, min_precision=0.9, min_accepted=20, floor=0.3):
     scores = np.asarray(scores, dtype=float)
     labels = np.asarray(labels, dtype=int)

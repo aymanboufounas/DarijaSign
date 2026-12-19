@@ -196,6 +196,7 @@ def prepare(raw=RAW, output=MANIFESTS, archive_class=RemoteZip):
 
 
 def train():
+    from ai.recognition.calibration import ready_for_live
     from ai.training.run import train as train_run
 
     path = MANIFESTS / (NAME + '.csv')
@@ -215,9 +216,16 @@ def train():
                 or digest(complete.parent / info['file']) != info['checksum']):
             raise ValueError('Existing ASL model does not match this experiment')
         print('ASL model already trained:', run, flush=True)
+        if not ready_for_live(info):
+            print('Validation too weak for live use. Try pipeline.cmd train-asl-landmarks.', flush=True)
         return
     train_run(run, NAME, 'cnn_lstm_transfer', batch=4, backbone_weights=WEIGHTS)
-    print('ASL model ready:', run, flush=True)
+    info = json.loads(complete.read_text(encoding='utf8'))
+    if ready_for_live(info):
+        print('ASL model ready:', run, flush=True)
+    else:
+        print('ASL model trained but validation is too weak for live use:', run, flush=True)
+        print('Try pipeline.cmd train-asl-landmarks.', flush=True)
 
 
 def train_landmarks():
@@ -271,8 +279,9 @@ def train_landmarks():
                              features[validation][val_hands], targets[validation][val_hands], len(catalog))
     print('Validation (known signs; not the test set):', calibration, flush=True)
     print('Validation videos without hand landmarks:', int((~val_hands).sum()), flush=True)
-    if (calibration['top1_accuracy'] < 0.5 or calibration['accepted'] < 5
-            or calibration['precision'] is None or calibration['precision'] < 0.7):
+    from ai.recognition.calibration import ready_for_live
+    if not ready_for_live({'source_language': 'english', 'dataset_sources': [SOURCE],
+                           'validation_calibration': calibration}):
         raise ValueError('Validation is too weak to activate this model; the old model remains unchanged')
     RUNS.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=RUNS, prefix='.landmarks-') as temporary:
@@ -294,12 +303,15 @@ def train_landmarks():
 
 def evaluate():
     from ai.evaluation.report import evaluate as evaluate_run
+    from ai.recognition.calibration import ready_for_live
     from ai.recognition.inference import models
 
     model = next((item for item in models() if item.get('source_language') == 'english'
-                  and SOURCE in item.get('dataset_sources', [])), None)
+                  and item.get('dataset') == NAME and SOURCE in item.get('dataset_sources', [])
+                  and ready_for_live(item)), None)
     if not model:
-        raise ValueError('No completed ASL model. Run pipeline.cmd train-asl first.')
+        raise ValueError('No usable model for the current ASL dataset. '
+                         'Try pipeline.cmd train-asl-landmarks and check its validation result.')
     print('Evaluating held-out ASL signers:', model['run'], flush=True)
     result = evaluate_run(model['run'])
     rejected = sum(row[-1] for row in result['matrix'])

@@ -9,6 +9,7 @@ import sentencepiece as sp
 
 from ai.computer_vision.landmarks import detect
 from ai.nlp.translation import LANGUAGES, translate
+from ai.recognition.calibration import ready_for_live
 from ai.recognition.networks import STEPS, VISUAL, encode
 from ai.training.run import NAME, RUNS
 from scripts.prepare_dataset import digest
@@ -108,6 +109,11 @@ def defaults():
     for meta in models():
         role = "visual" if meta["kind"] in VISUAL else meta["kind"]
         if role in selected:
+            continue
+        if role == "visual" and not ready_for_live(meta):
+            logging.getLogger(__name__).warning(
+                "Modèle %s ignoré : validation insuffisante pour le direct", meta["run"]
+            )
             continue
         try:
             revision = _revision(meta)
