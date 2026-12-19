@@ -285,6 +285,7 @@ def diagnose():
     verify_sources(rows, RAW)
     info, model = load(info['run'])
     statuses, correct, total = Counter(), Counter(), Counter()
+    guesses = {}
     confidence = []
     for row in rows.itertuples():
         items = clip(video_path(row.video_path, RAW), 256, 12)
@@ -295,6 +296,7 @@ def diagnose():
         predicted = info['classes'][int(np.argmax(scores))]['sign_id']
         total[row.sign_id] += 1
         correct[row.sign_id] += int(predicted == row.sign_id)
+        guesses.setdefault(row.sign_id, Counter())[predicted] += 1
         confidence.append(float(np.max(scores)))
         result = recognize(items, info['run'], 'english', translate_output=False)
         statuses[result['status']] += 1
@@ -308,15 +310,22 @@ def diagnose():
     names = {entry['sign_id']: entry['gloss'] for entry in info['classes']}
     print('Raw top-1 per sign:', ', '.join(f'{names[name]} {correct[name]}/{total[name]}'
                                           for name in sorted(total)), flush=True)
+    for expected in sorted(total):
+        ranked = ', '.join(f'{names.get(predicted, predicted)} {count}'
+                           for predicted, count in guesses[expected].most_common())
+        print(f'  Expected {names.get(expected, expected)} -> {ranked}', flush=True)
     print('Unfiltered scores are diagnostic guesses, not validated translations.', flush=True)
 
 
 def sample():
     table = manifest(MANIFESTS / (NAME + '.csv'))
-    row = table[table.split.eq('test')].iloc[0]
-    print('Expected English word:', row.gloss)
+    rows = table[table.split.eq('test')].sort_values('video_path').drop_duplicates('sign_id')
+    if rows.empty:
+        raise ValueError('No test videos available')
     root = os.environ.get('HAND2EAR_HOST_ROOT', '')
-    print('Video:', ntpath.join(root, 'data', 'raw', row.video_path.replace('/', '\\')))
+    for row in rows.sort_values('gloss').itertuples():
+        print('Expected English word:', row.gloss)
+        print('Video:', ntpath.join(root, 'data', 'raw', row.video_path.replace('/', '\\')))
 
 
 def main():

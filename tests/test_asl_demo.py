@@ -130,6 +130,8 @@ def test_sample_displays_windows_host_path(tmp_path, monkeypatch, capsys):
     asl_demo.sample()
     text = capsys.readouterr().out
     assert 'Expected English word:' in text
+    assert text.count('Expected English word:') == len(asl_demo.SIGNS)
+    assert all(f'Expected English word: {sign}' in text for sign in asl_demo.SIGNS.values())
     assert r'C:\Users\ayman\DarijaSign-\data\raw\asl-citizen\clips' in text
 
 
@@ -170,3 +172,4 @@ def test_diagnostic_uses_only_validation_and_reports_rejections(tmp_path, monkey
     output = capsys.readouterr().out
     assert seen == ['validation-a', 'validation-b']
     assert '1/2 (50.0%)' in output and "'no_sign': 1" in output and "'unknown': 1" in output
+    assert 'Expected no -> hello 1' in output
