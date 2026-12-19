@@ -18,6 +18,7 @@ import {
 import { api, Config, Language, Speech, save } from "./shared";
 import Hand from "./Hand";
 import { speakAutomatically, stopAutomaticSpeech } from "./autoSpeech";
+import PersonalExamples from "./PersonalExamples";
 
 type Prediction = {
   status?: string;
@@ -424,6 +425,7 @@ export default function Live({ config }: { config: Config }) {
             % <em>{health.live?.source_language === "english" ? "model score" : "confidence"}</em>
           </span>
         </div>
+        {mode === 0 && <PersonalExamples stream={stream} />}
       </section>
       <section className="card results">
         <div className="bar">

@@ -58,6 +58,20 @@ Si les signes sont mal reconnus ou rejetés, `pipeline.cmd diagnose-asl` affiche
 
 Pour essayer une alternative légère quand le CNN–LSTM généralise mal, exécuter `pipeline.cmd train-asl-landmarks`. Elle extrait les points de main et de corps, puis ajuste une régression logistique sur les seules vidéos d’entraînement. La version actuelle compare la séquence complète et des résumés temporels à quatre ou huit étapes, ainsi que plusieurs forces de régularisation, par validation croisée séparant les signataires de la partition d’entraînement. La partition de validation cherche ensuite un seuil qui accepte au moins dix vidéos avec 70 % de précision ; l’exactitude brute doit aussi atteindre 50 %. Les vidéos de test ne servent pas à choisir ces paramètres. Les points extraits de la partition d’entraînement et de validation sont mis en cache dans `data/raw/asl-citizen` pour les essais suivants ; aucune vidéo de test n’y figure. Le nouvel artefact est séparé et l’ancien modèle reste intact. Si aucune configuration n’améliore la validation croisée ou si la validation est trop faible, le nouveau modèle n’est pas activé. En cas de succès, `pipeline.cmd evaluate-asl` mesure le modèle sur les personnes de test. Comme le même jeu de test a déjà servi au diagnostic du modèle précédent, ce résultat est un contrôle de progression, pas une nouvelle estimation indépendante. Relancer ensuite `DarijaSign.cmd` pour reconstruire le serveur avec la prise en charge du nouveau modèle. Les scores et le rejet des signes inconnus restent insuffisamment validés avec cette petite démonstration.
 
+### Ajouter des exemples de votre webcam
+
+Ouvrez **Live sign recognition**, démarrez la caméra, puis dépliez **Improve recognition with my camera**. Choisissez le mot que vous allez signer, enregistrez un clip de 3,5 secondes, vérifiez la vidéo et cliquez sur **Save labeled clip**. Faites au moins cinq clips au total et au moins trois pour chaque mot choisi. Plusieurs positions et éclairages aident à couvrir votre usage réel. Les clips sont stockés uniquement dans `data/raw/asl-citizen/personal` sur votre ordinateur ; ils ne sont pas transmis à un service externe.
+
+Fermez ensuite l'application et lancez ces commandes, une ligne à la fois, dans CMD à la racine du dépôt :
+
+```bat
+pipeline.cmd train-asl-personal
+pipeline.cmd evaluate-asl-personal
+DarijaSign.cmd
+```
+
+Le nouvel entraînement ajoute ces clips uniquement à la partition d'entraînement et conserve les partitions officielles de validation et de test. Le modèle personnalisé et son rapport sont distincts de l'ancien modèle. Le score précédent de 40,6 % sur les vidéos de test est la référence ; l'application n'active le nouveau modèle que si la validation réussit et si l'exactitude sur ces vidéos atteint au moins 50 %. Ces mêmes vidéos de test ont déjà été consultées pendant le développement : leur score mesure la progression, pas la précision garantie sur votre webcam. Une validation sur de nouvelles personnes et sur les clips de votre caméra enregistrés séparément reste nécessaire pour estimer cette précision.
+
 ---
 
 ## Documentation historique DarijaSign

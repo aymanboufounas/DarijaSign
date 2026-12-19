@@ -267,6 +267,38 @@ i.ok {
   grid-template-columns: minmax(0, 1.42fr) minmax(350px, 1fr);
   gap: 22px;
 }
+.personal-examples {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding: 16px 21px 21px;
+  color: var(--muted);
+}
+.personal-examples summary {
+  cursor: pointer;
+  color: var(--fg);
+  font-weight: 700;
+}
+.personal-examples p {
+  line-height: 1.5;
+}
+.personal-example-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.personal-example-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  margin-top: 12px;
+  border-radius: 10px;
+}
+.personal-examples small {
+  display: block;
+  margin-top: 10px;
+}
 .card {
   border-radius: 19px;
   background: var(--card);

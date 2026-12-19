@@ -16,6 +16,7 @@ import numpy as np
 import sqlalchemy as sa
 from fastapi import (
     FastAPI,
+    File,
     Form,
     HTTPException,
     UploadFile,
@@ -36,7 +37,7 @@ from ai.preprocessing.parallel import prepare_text
 from ai.recognition.inference import defaults, models, recognize, text_to_text
 from ai.training.device import inventory
 from ai.training.run import KINDS, NAME, ROOT, RUNS
-from backend import collection, db, jobs, speech
+from backend import collection, db, jobs, personal, speech
 from vision.acquisition import VIDEO_EXTENSIONS, clip, compact
 
 engine = db.connect()
@@ -141,6 +142,16 @@ def live_health():
         "speech": speech.configured(),
         "voices": list(speech.voices()),
     }
+
+
+@live_app.get("/api/examples")
+def examples():
+    return personal.listing()
+
+
+@live_app.post("/api/examples")
+def save_example(sign_id: str = Form(...), file: UploadFile = File(...)):
+    return personal.save(sign_id, file)
 
 
 class Text(BaseModel):

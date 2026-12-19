@@ -228,21 +228,24 @@ def train():
         print('Try pipeline.cmd train-asl-landmarks.', flush=True)
 
 
-def train_landmarks():
+def train_landmarks(dataset=NAME):
     """Train a new model using train/validation clips; do not open the test clips."""
     from ai.computer_vision.landmarks import DIM, N
     from ai.recognition.networks import STEPS, encode
     from ai.training.asl_landmarks import fit
     from ai.training.device import configure
 
-    path = MANIFESTS / (NAME + '.csv')
+    from scripts.asl_personal import PERSONAL_NAME, PERSONAL_SOURCE
+
+    path = MANIFESTS / (dataset + '.csv')
     if not path.is_file():
-        raise ValueError('Run pipeline.cmd prepare-asl --accept-research-license first.')
+        raise ValueError('Prepare the ASL manifest before training.')
     table = manifest(path)
-    if not table.dataset_source.eq(SOURCE).all() or split_protocol(table) != 'signer_independent':
+    expected_sources = {SOURCE} if dataset == NAME else {SOURCE, PERSONAL_SOURCE}
+    if dataset not in (NAME, PERSONAL_NAME) or set(table.dataset_source) != expected_sources or split_protocol(table) != 'signer_independent':
         raise ValueError('ASL Citizen with signer-independent splits is required')
     checksum = digest(path)
-    run = 'hand2ear_landmarks_' + checksum[:16] + '_v3'
+    run = 'hand2ear_landmarks_' + checksum[:16] + ('_personal_v1' if dataset == PERSONAL_NAME else '_v3')
     destination = RUNS / run
     completed = destination / 'complete.json'
     if completed.is_file():
@@ -295,13 +298,13 @@ def train_landmarks():
                              len(catalog), train_groups=groups[training])
     print('Validation (known signs; not the test set):', calibration, flush=True)
     print('Validation videos without hand landmarks:', int((~val_hands).sum()), flush=True)
-    if (calibration.get('feature_bins') == STEPS and calibration.get('regularization_c') == 1.0
+    if (dataset == NAME and calibration.get('feature_bins') == STEPS and calibration.get('regularization_c') == 1.0
             and (RUNS / ('hand2ear_landmarks_' + checksum[:16] + '_v2') / 'complete.json').is_file()):
         print('No training-side improvement over the existing landmark model; '
               'no duplicate model was saved.', flush=True)
         return
     from ai.recognition.calibration import ready_for_live
-    if not ready_for_live({'source_language': 'english', 'dataset_sources': [SOURCE],
+    if not ready_for_live({'source_language': 'english', 'dataset_sources': sorted(expected_sources),
                            'validation_calibration': calibration}):
         raise ValueError('Validation is too weak to activate this model; the old model remains unchanged')
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -310,29 +313,30 @@ def train_landmarks():
         stage.mkdir()
         model_file = stage / 'recognition.keras'
         model.save(model_file)
-        info = dict(run=run, kind='asl_landmarks', dataset=NAME, sha256=checksum,
+        info = dict(run=run, kind='asl_landmarks', dataset=dataset, sha256=checksum,
                     file=model_file.name, checksum=digest(model_file), source_language='english',
-                    dataset_sources=[SOURCE], split_protocol='signer_independent', classes=catalog,
+                    dataset_sources=sorted(expected_sources), split_protocol='signer_independent', classes=catalog,
                     feature_version='shoulder_normalized_v1', training_algorithm='logistic_regression_temporal_pool_cv',
                     confidence_threshold=calibration['threshold'], validation_calibration=calibration,
                     validation_no_hand=int((~val_hands).sum()))
         (stage / 'complete.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf8')
         stage.rename(destination)
     print('Experimental landmark model ready:', run, flush=True)
-    print('Run pipeline.cmd evaluate-asl once to assess the held-out signers.', flush=True)
+    print('Run pipeline.cmd ' + ('evaluate-asl-personal' if dataset == PERSONAL_NAME else 'evaluate-asl')
+          + ' once to assess the held-out signers.', flush=True)
 
 
-def evaluate():
+def evaluate(dataset=NAME):
     from ai.evaluation.report import evaluate as evaluate_run
     from ai.recognition.calibration import ready_for_live
     from ai.recognition.inference import models
 
     model = next((item for item in models() if item.get('source_language') == 'english'
-                  and item.get('dataset') == NAME and SOURCE in item.get('dataset_sources', [])
+                  and item.get('dataset') == dataset and SOURCE in item.get('dataset_sources', [])
                   and ready_for_live(item)), None)
     if not model:
         raise ValueError('No usable model for the current ASL dataset. '
-                         'Try pipeline.cmd train-asl-landmarks and check its validation result.')
+                         'Train the landmark model and check its validation result.')
     print('Evaluating held-out ASL signers:', model['run'], flush=True)
     result = evaluate_run(model['run'])
     rejected = sum(row[-1] for row in result['matrix'])
@@ -405,7 +409,8 @@ def sample():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=('prepare', 'train', 'train-landmarks', 'evaluate', 'diagnose', 'sample'))
+    parser.add_argument('stage', choices=('prepare', 'train', 'train-landmarks', 'evaluate', 'diagnose', 'sample',
+                                          'prepare-personal', 'train-personal', 'evaluate-personal'))
     parser.add_argument('--accept-research-license', action='store_true')
     args = parser.parse_args()
     try:
@@ -413,6 +418,15 @@ def main():
             if not args.accept_research_license:
                 raise ValueError('Read the non-commercial research license first: ' + LICENSE)
             prepare()
+        elif args.stage == 'prepare-personal':
+            from scripts.asl_personal import prepare as prepare_personal
+            prepare_personal()
+        elif args.stage == 'train-personal':
+            from scripts.asl_personal import PERSONAL_NAME
+            train_landmarks(PERSONAL_NAME)
+        elif args.stage == 'evaluate-personal':
+            from scripts.asl_personal import PERSONAL_NAME
+            evaluate(PERSONAL_NAME)
         else:
             {'train': train, 'train-landmarks': train_landmarks, 'evaluate': evaluate,
              'diagnose': diagnose, 'sample': sample}[args.stage]()

@@ -28,6 +28,7 @@ services:
       - path: ../.env
         required: false
     volumes:
+      - ../data:/app/data
       - ../artifacts/models/studio:/app/artifacts/models/studio:ro
       - ../artifacts/models/darija:/app/artifacts/models/darija:ro
   prepare:
