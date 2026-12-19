@@ -13,6 +13,8 @@ cleanup.cmd
 
 **Cette commande supprime définitivement** les fichiers des dossiers `data` et `artifacts` (données, entraînements et modèles), les environnements du projet, les fichiers `.env` avec leurs clés, les dépendances Node, ainsi que les conteneurs, images locales et volume de base de données du projet Docker `darijasign`. Démarrez Docker Desktop avant de l’exécuter. Le code, Git, `.env.example` et les fichiers `.gitkeep` restent en place. Les autres projets Docker et le cache de compilation Docker partagé ne sont pas supprimés.
 
+Si Docker Desktop ne démarre pas, le fermer complètement puis utiliser `cleanup.cmd --local-only` pour supprimer immédiatement les fichiers locaux indiqués ci-dessus. Les conteneurs, images et volumes Docker restent alors présents. Après redémarrage de Docker Desktop, lancer `cleanup.cmd` pour les supprimer aussi, **avant** de préparer ou d’entraîner le nouveau modèle.
+
 ## 2. Préparer et entraîner la démo ASL
 
 Cette version sélectionne les cinq signes dans [ASL Citizen de Microsoft Research](https://www.microsoft.com/en-us/research/project/asl-citizen/), sans télécharger l’archive complète de 42,8 Go. L’échantillon représente environ 82 MiB de vidéos avant les contrôles. Les images Docker, dépendances, poids et modèles nécessitent de l’espace supplémentaire. Les partitions officielles séparent les participants d’entraînement, de validation et de test.

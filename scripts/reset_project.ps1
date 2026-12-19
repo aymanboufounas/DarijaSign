@@ -1,3 +1,5 @@
+param([switch]$LocalOnly)
+
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $compose = Join-Path $root 'docker\compose.yaml'
@@ -38,13 +40,44 @@ function Empty-ProjectStorage([string]$name, [string[]]$trackedDirectories) {
     }
 }
 
-Write-Host 'Removing DarijaSign Docker containers, images and project database volume...'
 Push-Location $root
 try {
-    & docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop and run cleanup.cmd again.' }
-    & docker compose -p darijasign -f $compose --profile app --profile training --profile database down --rmi local --volumes --remove-orphans
-    if ($LASTEXITCODE -ne 0) { throw 'Docker cleanup stopped; check the message above and retry.' }
+    if ($LocalOnly) {
+        Write-Host 'Local-only cleanup: Docker containers, images and volumes will NOT be removed.'
+        Write-Host 'Make sure Docker Desktop is stopped before using local-only cleanup.'
+    } else {
+        Write-Host 'Removing DarijaSign Docker containers, images and project database volume...'
+        $dockerAvailable = Get-Command docker -ErrorAction SilentlyContinue
+        $dockerStatus = 1
+        if ($dockerAvailable) {
+            # Windows PowerShell 5.1 can treat native stderr as a terminating error.
+            $previousPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                & docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
+                $dockerStatus = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $previousPreference
+            }
+        }
+        if ($dockerStatus -ne 0) {
+            Write-Host 'Docker engine is unavailable. Start Docker Desktop, then run cleanup.cmd again.'
+            Write-Host 'If Docker Desktop is stopped, cleanup.cmd --local-only removes only local project files.'
+            exit 1
+        }
+        $previousPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & docker compose -p darijasign -f $compose --profile app --profile training --profile database down --rmi local --volumes --remove-orphans
+            $dockerStatus = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousPreference
+        }
+        if ($dockerStatus -ne 0) {
+            Write-Host 'Docker cleanup stopped; check the message above and retry.'
+            exit 1
+        }
+    }
     Write-Host 'Removing project datasets, trained models, virtual environments and local .env keys...'
     Empty-ProjectStorage 'data' @('raw', 'processed', 'manifests')
     Empty-ProjectStorage 'artifacts' @('models', 'metrics', 'plots')
@@ -56,6 +89,9 @@ try {
         $_.Name -match '^\.env(?:\..+)?$' -and $_.Name -ne '.env.example'
     })) { Remove-ProjectItem $entry }
     Write-Host 'Project cleanup finished. Source files and Git history remain.'
+    if ($LocalOnly) {
+        Write-Host 'Docker resources remain. Start Docker Desktop and run cleanup.cmd BEFORE preparing new data.'
+    }
 } finally {
     Pop-Location
 }
