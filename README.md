@@ -18,7 +18,7 @@ DarijaSign.cmd
 
 `evaluate` calcule BLEU et chrF sur **200 phrases de test** par défaut et enregistre les exemples et résultats dans `artifacts/metrics/darija` ; utiliser `darija.cmd evaluate --limit 0` pour tout le test. Vérifier aussi manuellement les traductions : l’exactitude du modèle n’est pas garantie. Pour tester une phrase : `darija.cmd translate "How are you?"`.
 
-Dans l’application, choisir **Darija**, puis **Video** ou **Camera** et activer **Speak each recognized translation automatically**. L’audio automatique utilise une voix arabe du navigateur si elle est disponible ; une voix arabe standard peut prononcer la darija imparfaitement. Si aucune voix arabe n’est installée, le texte reste visible et un message explique le problème. L’écoute manuelle ElevenLabs reste facultative et envoie le texte au service si une clé est configurée.
+Dans l’application, choisir **Darija**, puis **Video** ou **Camera** et activer **Speak each recognized translation automatically**. L’audio automatique et le bouton **Écouter** utilisent ElevenLabs. Placer la clé dans `ELEVENLABS_API_KEY` du fichier local `.env`, puis redémarrer `DarijaSign.cmd`. La voix est désactivée sans clé. Vérifier la prononciation de la darija avec la voix choisie.
 
 Avant l’entraînement du Transformer, seules les cinq gloses ASL ont une traduction de démonstration par dictionnaire, explicitement indiquée dans l’interface. Ce n’est pas le modèle NLP. Une fois entraîné, le modèle Keras est chargé automatiquement et remplace ce comportement lorsque sa sortie est exploitable ; si le modèle ne fonctionne pas, le dictionnaire sert de secours pour ces cinq mots uniquement. Le modèle de reconnaissance ASL reste expérimental et peut rejeter ou mal reconnaître un signe.
 

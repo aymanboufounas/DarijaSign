@@ -93,9 +93,6 @@ function App() {
           </span>
         </div>
         {error && <p role="alert">Connection to the local server was interrupted.</p>}
-        {health.live?.recognition_scope && (
-          <p className="recognition-scope" role="status">{health.live.recognition_scope}</p>
-        )}
         <Live config={{ health, prefs, set }} />
       </main>
     </div>

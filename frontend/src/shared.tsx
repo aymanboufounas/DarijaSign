@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Download, Volume2 } from "lucide-react";
-import { canSpeakInBrowser, speakAutomatically, stopAutomaticSpeech } from "./autoSpeech";
 export const languages = {
   darija: "Darija",
   french: "Français",
@@ -89,7 +88,6 @@ export function Speech({
   const [url, setUrl] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const browserVoice = canSpeakInBrowser();
   useEffect(
     () => () => {
       if (url) URL.revokeObjectURL(url);
@@ -97,11 +95,6 @@ export function Speech({
     [url],
   );
   async function play() {
-    if (!enabled && browserVoice) {
-      stopAutomaticSpeech();
-      speakAutomatically(text, language as Lang, setError);
-      return;
-    }
     setBusy(true);
     setError("");
     try {
@@ -131,12 +124,12 @@ export function Speech({
         </>
       ) : (
         <button
-          disabled={!text.trim() || (!enabled && !browserVoice) || busy}
+          disabled={!text.trim() || !enabled || busy}
           onClick={play}
           title={
             enabled
               ? "Send text to ElevenLabs"
-              : browserVoice ? "Use the browser voice" : "ElevenLabs key required"
+              : "ElevenLabs key required"
           }
         >
           <Volume2 />

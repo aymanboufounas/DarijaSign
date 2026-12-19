@@ -54,7 +54,6 @@ export default function Live({ config }: { config: Config }) {
   const [text, write] = useState("");
   const [fps, setFps] = useState(0);
   const [notice, tell] = useState("");
-  const [translationEngine, setTranslationEngine] = useState("");
   const [reset, restart] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
   const request = useRef(0);
@@ -71,7 +70,6 @@ export default function Live({ config }: { config: Config }) {
     setSigns([]);
     write("");
     tell("");
-    setTranslationEngine("");
     stopAutomaticSpeech();
     last.current = { word: "", time: 0 };
   }
@@ -103,8 +101,7 @@ export default function Live({ config }: { config: Config }) {
         [previous, translation].filter(Boolean).join(" · ").slice(-500),
       );
       tell("");
-      setTranslationEngine(result.translation_engine || "");
-      if (autoSpeak.current) speakAutomatically(translation, prefs.language, tell);
+      if (autoSpeak.current && health.speech) speakAutomatically(translation, prefs.language, voice, tell);
     } else {
       tell(result.translation_status === "untrained"
         ? "Train the English-to-Darija model to translate this sign."
@@ -512,13 +509,6 @@ export default function Live({ config }: { config: Config }) {
               </button>
             </div>
           </div>
-          {health.live?.source_language === "english" && prefs.language === "darija" && (
-            <p className="availability" role="status">
-              {translationEngine === "five_sign_demo" || (!translationEngine && health.live.darija_engine === "five_sign_demo")
-                ? "Five-sign word demo. Train the Keras model for neural translation."
-                : "Keras translation is experimental; check the result."}
-            </p>
-          )}
           <div className="voice">
             <div className="row">
               <h3>Voice</h3>
@@ -535,7 +525,7 @@ export default function Live({ config }: { config: Config }) {
               )}
             </div>
             <label className="auto-speech">
-              <input type="checkbox" checked={prefs.autoSpeak} onChange={(event) => {
+              <input type="checkbox" disabled={!health.speech} checked={prefs.autoSpeak && health.speech} onChange={(event) => {
                 if (!event.target.checked) stopAutomaticSpeech();
                 set({ autoSpeak: event.target.checked });
               }} />
@@ -549,8 +539,7 @@ export default function Live({ config }: { config: Config }) {
               enabled={health.speech}
             />
             <small>
-              Automatic speech uses an available browser voice; Arabic pronunciation varies by voice.
-              {health.speech && " The manual Listen button sends the text to ElevenLabs."}
+              {health.speech ? "Voice playback uses ElevenLabs." : "Add an ElevenLabs API key in .env to enable voice playback."}
             </small>
           </div>
           {notice && <small role="status">{notice}</small>}
