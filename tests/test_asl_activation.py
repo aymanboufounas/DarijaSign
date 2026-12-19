@@ -63,7 +63,7 @@ def test_expanded_asl_model_waits_for_heldout_evaluation(tmp_path, monkeypatch):
     assert not inference._heldout_usable(expanded)
 
 
-def test_evaluated_low_accuracy_model_requires_explicit_selection(tmp_path, monkeypatch):
+def test_evaluated_low_accuracy_model_is_default_fallback(tmp_path, monkeypatch):
     evaluated = asl('measured', 0.56, 38, 0.71)
     evaluated['classes'] *= 9
     folder = tmp_path / 'measured'
@@ -75,7 +75,9 @@ def test_evaluated_low_accuracy_model_requires_explicit_selection(tmp_path, monk
     monkeypatch.setattr(inference, 'RUNS', tmp_path)
     monkeypatch.setattr(inference, 'models', lambda: [evaluated])
     monkeypatch.setattr(inference, 'load', lambda run: (evaluated, object()))
+    monkeypatch.setattr(inference, '_revision', lambda info: (info['run'],))
     assert inference.experimental_asl_model() == {
         'run': 'measured', 'accuracy': 84 / 207, 'signs': 18,
     }
     assert not inference._heldout_usable(evaluated)
+    assert inference.defaults()['visual'] == 'measured'

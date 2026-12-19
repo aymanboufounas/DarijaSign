@@ -122,7 +122,7 @@ def _heldout_usable(info):
 
 
 def experimental_asl_model():
-    """Offer a measured ASL model for explicit local use when automatic activation declines it."""
+    """Find an evaluated ASL fallback when no stronger visual model is available."""
     for info in models():
         if (info.get("kind") not in VISUAL or info.get("source_language") != "english"
                 or "ASL-Citizen" not in info.get("dataset_sources", [])
@@ -149,7 +149,7 @@ def experimental_asl_model():
 
 
 def defaults():
-    """Prefer the most recently finished usable run per role, never test-set rankings."""
+    """Prefer validated runs, then an evaluated ASL fallback for local use."""
     selected = {}
     revisions = []
     for meta in models():
@@ -175,6 +175,16 @@ def defaults():
             continue
         selected[role] = meta["run"]
         revisions.append(revision)
+    if "visual" not in selected:
+        candidate = experimental_asl_model()
+        if candidate:
+            info = next((item for item in models() if item["run"] == candidate["run"]), None)
+            if info:
+                try:
+                    revisions.append(_revision(info))
+                    selected["visual"] = candidate["run"]
+                except OSError:
+                    pass
     selected["version"] = hashlib.sha256(repr(revisions).encode()).hexdigest()[:16]
     return selected
 

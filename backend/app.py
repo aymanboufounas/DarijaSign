@@ -16,7 +16,6 @@ import numpy as np
 import sqlalchemy as sa
 from fastapi import (
     FastAPI,
-    File,
     Form,
     HTTPException,
     UploadFile,
@@ -34,10 +33,10 @@ from ai.nlp.darija import service as darija_service
 from ai.nlp.translation import LANGUAGES
 from ai.preprocessing.corpus import MANIFESTS, RAW, build, read
 from ai.preprocessing.parallel import prepare_text
-from ai.recognition.inference import defaults, experimental_asl_model, models, recognize, text_to_text
+from ai.recognition.inference import defaults, models, recognize, text_to_text
 from ai.training.device import inventory
 from ai.training.run import KINDS, NAME, ROOT, RUNS
-from backend import collection, db, jobs, personal, speech
+from backend import collection, db, jobs, speech
 from vision.acquisition import VIDEO_EXTENSIONS, clip, compact
 
 engine = db.connect()
@@ -138,21 +137,10 @@ def live_health():
             "source_language": source_language,
             "languages": languages,
             "darija_engine": "keras_transformer" if darija_revision else "gloss_dictionary",
-            "experimental_asl": experimental_asl_model(),
         },
         "speech": speech.configured(),
         "voices": list(speech.voices()),
     }
-
-
-@live_app.get("/api/examples")
-def examples():
-    return personal.listing()
-
-
-@live_app.post("/api/examples")
-def save_example(sign_id: str = Form(...), file: UploadFile = File(...)):
-    return personal.save(sign_id, file)
 
 
 class Text(BaseModel):
