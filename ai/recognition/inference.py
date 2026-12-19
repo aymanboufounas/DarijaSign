@@ -172,7 +172,7 @@ def recognize(items, run, target, translator=None, translate_output=True):
             return {"status": "no_sign"}
     windows = [items]
     # Transfer-model calibration uses the same complete clip as its prediction.
-    if kind != "cnn_lstm_transfer" and len(items) >= 2 * STEPS:
+    if kind not in ("cnn_lstm_transfer", "asl_landmarks") and len(items) >= 2 * STEPS:
         trim = len(items) // 10
         windows.extend([items[trim:], items[:-trim]])
     scores = []
@@ -180,6 +180,12 @@ def recognize(items, run, target, translator=None, translate_output=True):
         inputs = encode(window, kind)
         if "points" in inputs and not inputs["points"].any():
             return {"status": "no_sign"}
+        if kind == "asl_landmarks":
+            from ai.computer_vision.landmarks import N
+
+            # Observation flags come after the 3-D coordinates for all landmarks.
+            if not inputs["points"][:, 3 * N + 33:3 * N + 75].any():
+                return {"status": "no_sign"}
         scores.append(
             model({k: x[None] for k, x in inputs.items()}, training=False).numpy()[0]
         )

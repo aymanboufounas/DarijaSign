@@ -6,7 +6,7 @@ import numpy as np
 from ai.computer_vision.landmarks import DIM, detect, features
 from vision.acquisition import compact, resample
 
-VISUAL = ("cnn", "lstm", "bilstm", "cnn_lstm", "cnn_lstm_transfer", "hybrid")
+VISUAL = ("cnn", "lstm", "bilstm", "cnn_lstm", "cnn_lstm_transfer", "hybrid", "asl_landmarks")
 STEPS, SIZE = 16, 96
 
 
@@ -20,11 +20,29 @@ def encode(items, kind):
             [cv2.cvtColor(compact(f, SIZE), cv2.COLOR_BGR2RGB) for _, f in frames]
         )
         inputs["rgb"] = (rgb[0] if kind == "cnn" else rgb).astype("float32") / 255
-    if kind in ("lstm", "bilstm", "hybrid"):
+    if kind in ("lstm", "bilstm", "hybrid", "asl_landmarks"):
         inputs["points"] = features(
             np.stack([detect(f) for _, f in frames]), np.array([t for t, _ in frames])
         )
     return inputs
+
+
+def landmark_linear(classes, mean=None, scale=None):
+    """A small, explicitly float32 Keras classifier over normalized landmarks."""
+    from keras import Model
+    from keras import layers as L
+
+    size = STEPS * DIM
+    mean = np.zeros(size, dtype="float32") if mean is None else np.asarray(mean, dtype="float32")
+    scale = np.ones(size, dtype="float32") if scale is None else np.asarray(scale, dtype="float32")
+    if (mean.shape != (size,) or scale.shape != (size,)
+            or not np.isfinite(mean).all() or not np.isfinite(scale).all() or (scale <= 0).any()):
+        raise ValueError("Paramètres de normalisation invalides")
+    points = L.Input((STEPS, DIM), name="points", dtype="float32")
+    flat = L.Flatten(dtype="float32")(points)
+    normalized = L.Normalization(axis=-1, mean=mean, variance=scale ** 2, dtype="float32")(flat)
+    output = L.Dense(classes, activation="softmax", name="classification", dtype="float32")(normalized)
+    return Model({"points": points}, output, name="asl_landmarks")
 
 
 def network(kind, classes, backbone_weights=None):
@@ -33,6 +51,8 @@ def network(kind, classes, backbone_weights=None):
 
     if kind not in VISUAL or classes < 2:
         raise ValueError("Architecture ou classes invalides")
+    if kind == "asl_landmarks":
+        return landmark_linear(classes)
     inputs, streams = {}, []
     if kind in ("cnn", "cnn_lstm", "cnn_lstm_transfer", "hybrid"):
         shape = (SIZE, SIZE, 3)

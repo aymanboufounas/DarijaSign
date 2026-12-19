@@ -36,6 +36,8 @@ Le score de confiance est estimé sur un petit ensemble de validation ; les rés
 
 Si tous les signes sont rejetés, `pipeline.cmd diagnose-asl` explique les refus sur la partition de validation : détection de main, seuil de confiance et exactitude brute. Il ne modifie ni le modèle, ni le seuil, ni les vidéos de test.
 
+Pour essayer une alternative légère quand le CNN–LSTM généralise mal, exécuter `pipeline.cmd train-asl-landmarks`. Elle extrait les points de main et de corps, puis ajuste une régression logistique sur les seules vidéos d’entraînement. La validation seule sert à évaluer l’alternative et son seuil ; les vidéos de test ne sont pas utilisées pendant ce choix. Le nouvel artefact est séparé et l’ancien modèle reste intact. Si la validation est trop faible, le nouveau modèle n’est pas activé. En cas de succès, `pipeline.cmd evaluate-asl` mesure le modèle sur les personnes de test. Relancer ensuite `DarijaSign.cmd` pour reconstruire le serveur avec la prise en charge du nouveau modèle. Les scores et le rejet des signes inconnus restent insuffisamment validés avec cette petite démonstration.
+
 ---
 
 ## Documentation historique DarijaSign

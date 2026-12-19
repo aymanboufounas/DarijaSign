@@ -109,7 +109,10 @@ def live_health():
         if "KArSL-502-Arabic-not-Moroccan" in info.get("dataset_sources", []):
             scope = "Démo KArSL : langue des signes arabe, non marocaine."
         elif source_language == "english":
-            scope = "ASL demo: five isolated signs; English output."
+            scope = "Experimental ASL demo: five signs. Predictions can be wrong."
+            calibration = info.get("validation_calibration", {})
+            if calibration and not calibration.get("calibrated", False):
+                scope += " Model scores are not calibrated."
     languages = (["english"] if source_language == "english" else
                  [lang for lang in LANGUAGES if lang in active and "visual" in active])
     return {

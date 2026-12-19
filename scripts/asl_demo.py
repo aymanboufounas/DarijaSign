@@ -16,7 +16,7 @@ from remotezip import RemoteZip
 
 from ai.preprocessing.corpus import MANIFESTS, RAW
 from ai.training.run import RUNS
-from models.training import manifest, verify_sources, video_path
+from models.training import label_catalog, manifest, split_protocol, verify_sources, video_path
 from scripts.prepare_dataset import digest
 from scripts.pretrained import WEIGHTS, verify as verify_backbone
 from vision.acquisition import clip, probe
@@ -180,6 +180,78 @@ def train():
     print('ASL model ready:', run, flush=True)
 
 
+def train_landmarks():
+    """Train a new model using train/validation clips; do not open the test clips."""
+    from ai.computer_vision.landmarks import N
+    from ai.recognition.networks import encode
+    from ai.training.asl_landmarks import fit
+    from ai.training.device import configure
+
+    path = MANIFESTS / (NAME + '.csv')
+    if not path.is_file():
+        raise ValueError('Run pipeline.cmd prepare-asl --accept-research-license first.')
+    table = manifest(path)
+    if not table.dataset_source.eq(SOURCE).all() or split_protocol(table) != 'signer_independent':
+        raise ValueError('ASL Citizen with signer-independent splits is required')
+    checksum = digest(path)
+    run = 'hand2ear_landmarks_' + checksum[:16] + '_v1'
+    destination = RUNS / run
+    completed = destination / 'complete.json'
+    if completed.is_file():
+        info = json.loads(completed.read_text(encoding='utf8'))
+        if (info.get('sha256') != checksum or info.get('kind') != 'asl_landmarks'
+                or info.get('source_language') != 'english' or info.get('file') != 'recognition.keras'
+                or digest(destination / 'recognition.keras') != info.get('checksum')):
+            raise ValueError('Existing landmark model does not match this experiment')
+        print('Landmark model already trained:', run, flush=True)
+        return
+    if destination.exists():
+        raise ValueError(f'Incomplete model folder already exists: {destination}')
+    source = table[table.split.isin(['train', 'val'])]
+    verify_sources(source, RAW)
+    catalog = label_catalog(table)
+    labels = {entry['sign_id']: i for i, entry in enumerate(catalog)}
+    configure()
+    features, targets, splits = [], [], []
+    print('Extracting body and hand landmarks from train/validation videos only...', flush=True)
+    for index, row in enumerate(source.itertuples(index=False), 1):
+        items = clip(video_path(row.video_path, RAW), 256, 12)
+        features.append(encode(items, 'asl_landmarks')['points'])
+        targets.append(labels[row.sign_id])
+        splits.append(row.split)
+        if index % 10 == 0 or index == len(source):
+            print(f'Landmark videos: {index}/{len(source)}', flush=True)
+    features = np.stack(features)
+    targets, splits = np.asarray(targets), np.asarray(splits)
+    training, validation = splits == 'train', splits == 'val'
+    val_hands = features[validation, :, 3 * N + 33:3 * N + 75].any(axis=(1, 2))
+    if not val_hands.any():
+        raise ValueError('No hands detected in validation videos; model not activated')
+    model, calibration = fit(features[training], targets[training],
+                             features[validation][val_hands], targets[validation][val_hands], len(catalog))
+    print('Validation (known signs; not the test set):', calibration, flush=True)
+    print('Validation videos without hand landmarks:', int((~val_hands).sum()), flush=True)
+    if (calibration['top1_accuracy'] < 0.5 or calibration['accepted'] < 5
+            or calibration['precision'] is None or calibration['precision'] < 0.7):
+        raise ValueError('Validation is too weak to activate this model; the old model remains unchanged')
+    RUNS.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=RUNS, prefix='.landmarks-') as temporary:
+        stage = Path(temporary) / run
+        stage.mkdir()
+        model_file = stage / 'recognition.keras'
+        model.save(model_file)
+        info = dict(run=run, kind='asl_landmarks', dataset=NAME, sha256=checksum,
+                    file=model_file.name, checksum=digest(model_file), source_language='english',
+                    dataset_sources=[SOURCE], split_protocol='signer_independent', classes=catalog,
+                    feature_version='shoulder_normalized_v1', training_algorithm='logistic_regression',
+                    confidence_threshold=calibration['threshold'], validation_calibration=calibration,
+                    validation_no_hand=int((~val_hands).sum()))
+        (stage / 'complete.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf8')
+        stage.rename(destination)
+    print('Experimental landmark model ready:', run, flush=True)
+    print('Run pipeline.cmd evaluate-asl once to assess the held-out signers.', flush=True)
+
+
 def evaluate():
     from ai.evaluation.report import evaluate as evaluate_run
     from ai.recognition.inference import models
@@ -249,7 +321,7 @@ def sample():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=('prepare', 'train', 'evaluate', 'diagnose', 'sample'))
+    parser.add_argument('stage', choices=('prepare', 'train', 'train-landmarks', 'evaluate', 'diagnose', 'sample'))
     parser.add_argument('--accept-research-license', action='store_true')
     args = parser.parse_args()
     try:
@@ -258,7 +330,8 @@ def main():
                 raise ValueError('Read the non-commercial research license first: ' + LICENSE)
             prepare()
         else:
-            {'train': train, 'evaluate': evaluate, 'diagnose': diagnose, 'sample': sample}[args.stage]()
+            {'train': train, 'train-landmarks': train_landmarks, 'evaluate': evaluate,
+             'diagnose': diagnose, 'sample': sample}[args.stage]()
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f'Hand2Ear stopped: {error}\n')
 

@@ -402,7 +402,7 @@ export default function Live({ config }: { config: Config }) {
             {prediction.confidence != null
               ? Math.round(prediction.confidence * 100)
               : "—"}{" "}
-            % <em>confidence</em>
+            % <em>{health.live?.source_language === "english" ? "model score" : "confidence"}</em>
           </span>
         </div>
       </section>

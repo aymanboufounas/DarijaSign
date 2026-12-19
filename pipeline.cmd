@@ -12,6 +12,7 @@ if /i "%~1"=="train-karsl" goto train_karsl
 if /i "%~1"=="evaluate-karsl" goto evaluate_karsl
 if /i "%~1"=="prepare-asl" goto prepare_asl
 if /i "%~1"=="train-asl" goto train_asl
+if /i "%~1"=="train-asl-landmarks" goto train_asl_landmarks
 if /i "%~1"=="evaluate-asl" goto evaluate_asl
 if /i "%~1"=="diagnose-asl" goto diagnose_asl
 if /i "%~1"=="sample-asl" goto sample_asl
@@ -66,6 +67,9 @@ if /i "%~2"=="--accept-research-license" set "review=--accept-research-license"
 exit /b %errorlevel%
 :train_asl
 %compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo train
+exit /b %errorlevel%
+:train_asl_landmarks
+%compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo train-landmarks
 exit /b %errorlevel%
 :evaluate_asl
 %compose% run --rm --no-deps --build --entrypoint python pipeline -u -m scripts.asl_demo evaluate
