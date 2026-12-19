@@ -24,9 +24,9 @@ services:
       dockerfile: docker/Dockerfile
     ports:
       - "127.0.0.1:3000:3000"
-    environment:
-      ELEVENLABS_API_KEY: "${ELEVENLABS_API_KEY:-}"
-      ELEVENLABS_VOICE_ID: "${ELEVENLABS_VOICE_ID:-}"
+    env_file:
+      - path: ../.env
+        required: false
     volumes:
       - ../artifacts/models/studio:/app/artifacts/models/studio:ro
       - ../artifacts/models/darija:/app/artifacts/models/darija:ro
