@@ -102,6 +102,23 @@ def tokenizers(run, target):
     return _tokenizers(run, target, _revision(_metadata(run)))
 
 
+def _heldout_usable(info):
+    """A completed ASL evaluation can veto deployment of an unreliable run."""
+    if info.get("source_language") != "english" or "ASL-Citizen" not in info.get("dataset_sources", []):
+        return True
+    report = RUNS / info["run"] / "metrics.json"
+    if not report.exists():
+        return True
+    try:
+        metrics = json.loads(report.read_text(encoding="utf8"))
+        accuracy = float(metrics["accuracy"])
+        return (metrics["run"] == info["run"] and metrics["kind"] == info["kind"]
+                and int(metrics["samples"]) >= 20 and np.isfinite(accuracy)
+                and accuracy >= 0.5)
+    except (KeyError, ValueError, TypeError, OSError):
+        return False
+
+
 def defaults():
     """Prefer the most recently finished usable run per role, never test-set rankings."""
     selected = {}
@@ -110,9 +127,9 @@ def defaults():
         role = "visual" if meta["kind"] in VISUAL else meta["kind"]
         if role in selected:
             continue
-        if role == "visual" and not ready_for_live(meta):
+        if role == "visual" and (not ready_for_live(meta) or not _heldout_usable(meta)):
             logging.getLogger(__name__).warning(
-                "Modèle %s ignoré : validation insuffisante pour le direct", meta["run"]
+                "Modèle %s ignoré : résultats insuffisants pour le direct", meta["run"]
             )
             continue
         try:

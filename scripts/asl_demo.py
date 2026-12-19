@@ -242,7 +242,7 @@ def train_landmarks():
     if not table.dataset_source.eq(SOURCE).all() or split_protocol(table) != 'signer_independent':
         raise ValueError('ASL Citizen with signer-independent splits is required')
     checksum = digest(path)
-    run = 'hand2ear_landmarks_' + checksum[:16] + '_v1'
+    run = 'hand2ear_landmarks_' + checksum[:16] + '_v2'
     destination = RUNS / run
     completed = destination / 'complete.json'
     if completed.is_file():
@@ -260,23 +260,25 @@ def train_landmarks():
     catalog = label_catalog(table)
     labels = {entry['sign_id']: i for i, entry in enumerate(catalog)}
     configure()
-    features, targets, splits = [], [], []
+    features, targets, splits, groups = [], [], [], []
     print('Extracting body and hand landmarks from train/validation videos only...', flush=True)
     for index, row in enumerate(source.itertuples(index=False), 1):
         items = clip(video_path(row.video_path, RAW), 256, 12)
         features.append(encode(items, 'asl_landmarks')['points'])
         targets.append(labels[row.sign_id])
         splits.append(row.split)
+        groups.append(row.signer_id)
         if index % 10 == 0 or index == len(source):
             print(f'Landmark videos: {index}/{len(source)}', flush=True)
     features = np.stack(features)
-    targets, splits = np.asarray(targets), np.asarray(splits)
+    targets, splits, groups = np.asarray(targets), np.asarray(splits), np.asarray(groups)
     training, validation = splits == 'train', splits == 'val'
     val_hands = features[validation, :, 3 * N + 33:3 * N + 75].any(axis=(1, 2))
     if not val_hands.any():
         raise ValueError('No hands detected in validation videos; model not activated')
     model, calibration = fit(features[training], targets[training],
-                             features[validation][val_hands], targets[validation][val_hands], len(catalog))
+                             features[validation][val_hands], targets[validation][val_hands],
+                             len(catalog), train_groups=groups[training])
     print('Validation (known signs; not the test set):', calibration, flush=True)
     print('Validation videos without hand landmarks:', int((~val_hands).sum()), flush=True)
     from ai.recognition.calibration import ready_for_live
@@ -292,7 +294,7 @@ def train_landmarks():
         info = dict(run=run, kind='asl_landmarks', dataset=NAME, sha256=checksum,
                     file=model_file.name, checksum=digest(model_file), source_language='english',
                     dataset_sources=[SOURCE], split_protocol='signer_independent', classes=catalog,
-                    feature_version='shoulder_normalized_v1', training_algorithm='logistic_regression',
+                    feature_version='shoulder_normalized_v1', training_algorithm='logistic_regression_group_cv',
                     confidence_threshold=calibration['threshold'], validation_calibration=calibration,
                     validation_no_hand=int((~val_hands).sum()))
         (stage / 'complete.json').write_text(json.dumps(info, ensure_ascii=False), encoding='utf8')
@@ -317,6 +319,8 @@ def evaluate():
     rejected = sum(row[-1] for row in result['matrix'])
     print(f"Test videos: {result['samples']} | accuracy: {100 * result['accuracy']:.1f}% | "
           f"rejected: {rejected} | test signers: {result['signers']}", flush=True)
+    if result['accuracy'] < 0.5:
+        print('Held-out accuracy is too low for automatic live deployment.', flush=True)
     print('Report: artifacts/models/studio/' + model['run'] + '/metrics.json', flush=True)
 
 

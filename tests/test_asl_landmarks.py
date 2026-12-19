@@ -34,6 +34,21 @@ def test_fitted_keras_model_matches_classifier_and_survives_save(tmp_path):
         keras.mixed_precision.set_global_policy(previous)
 
 
+def test_regularization_is_chosen_from_training_signers_only():
+    rng = np.random.default_rng(8)
+    x = np.zeros((36, networks.STEPS, DIM), dtype=np.float32)
+    y = np.tile(np.arange(3), 12)
+    groups = np.repeat(np.arange(12), 3)
+    for i, label in enumerate(y):
+        x[i, :, :3] = np.eye(3)[label] + rng.normal(0, 0.04, (networks.STEPS, 3))
+    model, calibration = asl_landmarks.fit(
+        x[:27], y[:27], x[27:], y[27:], 3, train_groups=groups[:27]
+    )
+    assert calibration['regularization_c'] in (0.01, 0.1, 1.0)
+    assert 0 <= calibration['train_group_cv_accuracy'] <= 1
+    assert model.output_shape[-1] == 3
+
+
 def test_landmark_model_rejects_absent_hands(monkeypatch):
     meta = {'kind': 'asl_landmarks', 'source_language': 'english', 'classes': [
         {'sign_id': 'asl_hello', 'gloss': 'hello'}, {'sign_id': 'asl_no', 'gloss': 'no'}]}
@@ -78,7 +93,7 @@ def test_training_uses_no_test_clips_and_keeps_existing_model(tmp_path, monkeypa
         def save(self, path): path.write_bytes(b'new model')
     calibration = {'threshold': 0.8, 'calibrated': False, 'accepted': 5,
                    'precision': 0.8, 'top1_accuracy': 0.75 if strong else 0.3}
-    monkeypatch.setattr(asl_landmarks, 'fit', lambda *args: (Model(), calibration))
+    monkeypatch.setattr(asl_landmarks, 'fit', lambda *args, **kwargs: (Model(), calibration))
     if strong:
         asl_demo.train_landmarks()
         complete = next(runs.glob('hand2ear_landmarks_*/complete.json'))

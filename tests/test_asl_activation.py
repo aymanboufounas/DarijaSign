@@ -1,3 +1,5 @@
+import json
+
 from ai.recognition import inference
 from ai.recognition.calibration import ready_for_live
 
@@ -35,3 +37,20 @@ def test_asl_activation_requires_usable_validation():
     assert not ready_for_live(asl('low_precision', 0.6, 10, 0.6))
     assert not ready_for_live(asl('few_accepted', 0.6, 4, 0.9))
     assert ready_for_live(asl('good', 0.7, 10, 0.8))
+
+
+def test_poor_heldout_report_prevents_live_selection(tmp_path, monkeypatch):
+    newer = asl('newer', 0.7, 14, 0.71)
+    older = asl('older', 0.7, 10, 0.8)
+    report = tmp_path / 'newer'
+    report.mkdir()
+    (report / 'metrics.json').write_text(json.dumps({
+        'run': 'newer', 'kind': 'cnn_lstm_transfer', 'samples': 207,
+        'accuracy': 36 / 207,
+    }))
+    monkeypatch.setattr(inference, 'RUNS', tmp_path)
+    monkeypatch.setattr(inference, 'models', lambda: [newer, older])
+    monkeypatch.setattr(inference, '_revision', lambda meta: (meta['run'],))
+    monkeypatch.setattr(inference, '_load', lambda run, revision: (
+        next(item for item in (newer, older) if item['run'] == run), object()))
+    assert inference.defaults()['visual'] == 'older'

@@ -5,6 +5,8 @@ import warnings
 import numpy as np
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import balanced_accuracy_score
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
 
 from ai.computer_vision.landmarks import DIM
@@ -12,8 +14,8 @@ from ai.recognition.calibration import validation_threshold
 from ai.recognition.networks import STEPS, landmark_linear
 
 
-def fit(train_x, train_y, validation_x, validation_y, classes):
-    """Fit scaling and classifier on train; use validation only for reporting."""
+def fit(train_x, train_y, validation_x, validation_y, classes, train_groups=None):
+    """Select regularization on training signers; calibrate on validation."""
     train_x = np.asarray(train_x, dtype="float32")
     validation_x = np.asarray(validation_x, dtype="float32")
     train_y = np.asarray(train_y, dtype=int)
@@ -28,8 +30,44 @@ def fit(train_x, train_y, validation_x, validation_y, classes):
         raise ValueError("Invalid landmark training or validation features")
     train_flat = train_x.reshape(len(train_x), -1)
     val_flat = validation_x.reshape(len(validation_x), -1)
+    strength = 1.0
+    cv_accuracy = None
+    if train_groups is not None:
+        groups = np.asarray(train_groups)
+        if groups.shape != (len(train_y),) or len(np.unique(groups)) < 3:
+            raise ValueError("At least three training signers are required for ASL tuning")
+        folds = None
+        for count in (3, 2):
+            candidate_folds = list(StratifiedGroupKFold(n_splits=count, shuffle=True, random_state=42)
+                                   .split(train_flat, train_y, groups))
+            if all(set(train_y[fit_ids]) == set(range(classes))
+                   for fit_ids, _ in candidate_folds):
+                folds = candidate_folds
+                break
+        if folds is None:
+            raise ValueError("Signer-separated folds cannot cover every ASL sign")
+        scores = []
+        for candidate in (0.01, 0.1, 1.0):
+            predicted = np.full(len(train_y), -1, dtype=int)
+            for fit_ids, held_ids in folds:
+                fold_scaler = StandardScaler().fit(train_flat[fit_ids])
+                fold_classifier = LogisticRegression(C=candidate, max_iter=1000, random_state=42)
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("error", ConvergenceWarning)
+                        fold_classifier.fit(fold_scaler.transform(train_flat[fit_ids]), train_y[fit_ids])
+                except ConvergenceWarning:
+                    break
+                predicted[held_ids] = fold_classifier.predict(fold_scaler.transform(train_flat[held_ids]))
+            scores.append(float('-inf') if (predicted < 0).any()
+                          else balanced_accuracy_score(train_y, predicted))
+        if not np.isfinite(scores).any():
+            raise ValueError("No ASL regularization setting converged")
+        best = int(np.argmax(scores))
+        strength = (0.01, 0.1, 1.0)[best]
+        cv_accuracy = float(scores[best])
     scaler = StandardScaler().fit(train_flat)
-    classifier = LogisticRegression(C=1.0, max_iter=1000, random_state=42)
+    classifier = LogisticRegression(C=strength, max_iter=1000, random_state=42)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", ConvergenceWarning)
@@ -61,4 +99,7 @@ def fit(train_x, train_y, validation_x, validation_y, classes):
     calibration = validation_threshold(
         probability, validation_y, min_precision=0.7, min_accepted=10
     )
+    if cv_accuracy is not None:
+        calibration["train_group_cv_accuracy"] = cv_accuracy
+        calibration["regularization_c"] = strength
     return model, calibration
