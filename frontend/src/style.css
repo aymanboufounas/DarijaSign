@@ -411,6 +411,20 @@ i.ok {
   background: #3af5d4;
   border-radius: 50%;
 }
+.landmark-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.landmark-overlay line {
+  stroke: #6bfff0;
+  stroke-width: 0.006;
+  stroke-linecap: round;
+  opacity: .86;
+}
 .controls {
   justify-content: center;
   padding: 21px;

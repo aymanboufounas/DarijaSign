@@ -41,6 +41,14 @@ from vision.acquisition import VIDEO_EXTENSIONS, clip, compact
 
 engine = db.connect()
 
+HAND_CONNECTIONS = (
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (5, 9), (9, 10), (10, 11), (11, 12),
+    (9, 13), (13, 14), (14, 15), (15, 16),
+    (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
+)
+
 
 @asynccontextmanager
 async def lifespan(app):
@@ -255,7 +263,15 @@ async def live(
                         frames.popleft()
             if overlay:
                 points = await run_in_threadpool(detect, frame)
-                result["points"] = points[points[:, 3] > 0, :2].tolist()
+                visible = points[:, 3] > 0
+                result["points"] = points[visible, :2].tolist()
+                lines = []
+                for offset in (33, 54):
+                    for start, end in HAND_CONNECTIONS:
+                        a, b = offset + start, offset + end
+                        if visible[a] and visible[b]:
+                            lines.append([points[a, :2].tolist(), points[b, :2].tolist()])
+                result["lines"] = lines
             await ws.send_json(
                 dict(result, latency_ms=round(1000 * (perf_counter() - now)))
             )

@@ -22,6 +22,7 @@ import { speakAutomatically, stopAutomaticSpeech } from "./autoSpeech";
 type Prediction = {
   status?: string;
   points?: number[][];
+  lines?: number[][][];
   gloss?: string;
   translation?: string;
   translation_status?: string;
@@ -319,6 +320,13 @@ export default function Live({ config }: { config: Config }) {
           {mode === 0 && (
             <div className={"feed " + (!stream ? "invisible" : "")}>
               <video muted autoPlay playsInline ref={video} />
+              {stream && prefs.overlay && prediction.lines?.length ? (
+                <svg className="landmark-overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+                  {prediction.lines.map(([start, end], i) => (
+                    <line key={i} x1={start[0]} y1={start[1]} x2={end[0]} y2={end[1]} />
+                  ))}
+                </svg>
+              ) : null}
               {stream &&
                 prefs.overlay &&
                 prediction.points?.map(([x, y], i) => (
