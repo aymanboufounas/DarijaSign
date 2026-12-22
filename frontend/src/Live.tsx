@@ -136,7 +136,7 @@ export default function Live({ config }: { config: Config }) {
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         video: {
-          deviceId: device ? { ideal: device } : undefined,
+          deviceId: device ? { exact: device } : undefined,
           width: { ideal: 960 },
           frameRate: { ideal: 15 },
         },
@@ -158,10 +158,11 @@ export default function Live({ config }: { config: Config }) {
           ),
         )
         .catch(() => setDevices([]));
-    } catch {
+    } catch (error) {
       if (id === request.current) {
         stop();
-        tell("Camera unavailable. Check browser permissions.");
+        const reason = error instanceof Error ? error.name : "UnknownError";
+        tell(`Unable to open selected camera (${reason}). Check browser permissions or choose another camera.`);
       }
     }
   }
